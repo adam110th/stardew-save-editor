@@ -323,10 +323,11 @@
 						class="playstation-next"
 						role="status"
 					>
-						Downloaded <code>{playstationDownloaded}</code>
-						. Next, encrypt it
+						Downloaded. Next, encrypt
+						<code data-sentry-mask="">{playstationDownloaded}</code>
 						{#if playstation.analysis.accountId}
-							with account ID <code>{playstation.analysis.accountId}</code>
+							with account ID
+							<code data-sentry-mask="">{playstation.analysis.accountId}</code>
 						{/if}
 						and copy the result back to your console from USB.
 					</p>

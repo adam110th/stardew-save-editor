@@ -77,7 +77,7 @@ it("opens a farm from a decrypted PS4 container and downloads it back for encryp
 			unzlibSync(requireDefined(files[`SAVEDATA00/${folder}/${folder}`])),
 		);
 		expect(saved).toContain("<SaveGame");
-		await page.findByText(/Next, encrypt it/);
+		await page.findByText(/Downloaded. Next, encrypt/);
 	} finally {
 		page.unmount();
 		vi.mocked(downloads.chooseSaveDestination).mockReset();
