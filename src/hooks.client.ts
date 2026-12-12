@@ -1,16 +1,23 @@
 import * as Sentry from "@sentry/sveltekit";
 import {
+	browserSessionIntegration,
 	captureConsoleIntegration,
 	handleErrorWithSentry,
 	replayIntegration,
 } from "@sentry/sveltekit";
-import { dev } from "$app/environment";
 
-// Error reporting is off unless a Sentry DSN is provided at build time
-const dsn: string | undefined = import.meta.env.VITE_SENTRY_DSN || undefined;
-const enabled = !dev && dsn !== undefined;
+import { dev } from "$app/env";
 
-enabled &&
+// Error reporting is opt-in per deployment: a production build reports only
+// when VITE_SENTRY_DSN names the deployer's own Sentry project. Without it (local
+// development, forks that haven't set one up) errors stay in the console and no
+// data leaves the browser. The workflow passes an empty string when the variable
+// isn't set; treat that, like a missing value, as "no Sentry project".
+const configured: unknown = import.meta.env["VITE_SENTRY_DSN"];
+const dsn =
+	typeof configured === "string" && configured !== "" ? configured : undefined;
+const reporting = !dev && dsn !== undefined;
+if (reporting) {
 	Sentry.init({
 		dsn,
 
@@ -32,7 +39,7 @@ enabled &&
 				blockAllMedia: false,
 			}),
 			captureConsoleIntegration({ levels: ["error"] }),
-			Sentry.browserSessionIntegration({
+			browserSessionIntegration({
 				lifecycle: "page",
 			}),
 		],
@@ -44,8 +51,9 @@ enabled &&
 			"Importing a module script failed.",
 		],
 
-		enableLogs: true,
+		// Sentry 11 captures explicit logger calls without an enableLogs opt-in.
 	});
+}
 
 // If you have a custom error handler, pass it to `handleErrorWithSentry`
-export const handleError = !enabled ? undefined : handleErrorWithSentry();
+export const handleError = reporting ? handleErrorWithSentry() : undefined;

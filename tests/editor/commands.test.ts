@@ -1,0 +1,100 @@
+import { Effect, Result } from "effect";
+import { get } from "svelte/store";
+import { expect, it, vi } from "vitest";
+
+import {
+	setCalendarDate,
+	setCalendarWeather,
+} from "../../src/lib/editor/calendar/calendar-operations.ts";
+import { openTestEditor as openEditor } from "../helpers/open-editor.ts";
+import { fixtureXml } from "./fixtures";
+
+const input = () => Promise.resolve(new TextEncoder().encode(fixtureXml));
+
+it("command results retain expected errors without reporting defects", async () => {
+	const report = vi.spyOn(console, "error").mockImplementation(() => {});
+	const opened = await openEditor(await input());
+	try {
+		const before = await opened.model.snapshot();
+		const result = await opened.model.commands.transact(
+			setCalendarWeather("today", "invalid"),
+		);
+		expect(result && Result.isFailure(result) && result.failure._tag).toBe(
+			"CalendarRuleViolation",
+		);
+		expect(await opened.model.snapshot()).toEqual(before);
+		expect(report).not.toHaveBeenCalled();
+	} finally {
+		await opened.close();
+		report.mockRestore();
+	}
+});
+
+it("a defect after staged writes reports once, clears pending and preserves redo; later edits work", async () => {
+	const report = vi.spyOn(console, "error").mockImplementation(() => {});
+	const opened = await openEditor(await input());
+	try {
+		await opened.model.commands.transact(setCalendarDate({ year: 3 }));
+		await opened.model.commands.undo();
+		const before = await opened.model.snapshot();
+		const result = await opened.model.commands.transact(
+			Effect.gen(function* () {
+				yield* setCalendarDate({ year: 4 });
+				return yield* Effect.die(new TypeError("test defect"));
+			}),
+		);
+		expect(result).toBeNull();
+		expect(await opened.model.snapshot()).toEqual(before);
+		expect(report).toHaveBeenCalledTimes(1);
+		expect(report.mock.calls[0]?.[1]).toContain("TypeError: test defect");
+		const bindings = opened.model.atomBindings;
+		expect(bindings.registry.get(bindings.pending)).toBe(0);
+		expect(bindings.registry.get(bindings.notice)?.message).toContain(
+			"couldn’t be completed",
+		);
+		const next = await opened.model.commands.redo();
+		expect(next && Result.isSuccess(next)).toBe(true);
+		expect(get(opened.model.view)?.calendar.date.year).toBe(3);
+	} finally {
+		await opened.close();
+		report.mockRestore();
+	}
+});
+
+it("closing a session cancels running and queued UI commands without toasts or rejections", async () => {
+	const report = vi.spyOn(console, "error").mockImplementation(() => {});
+	const opened = await openEditor(await input());
+	try {
+		// Closing must interrupt a running transaction, not merely reject work
+		// that has not started. Signal entry from inside the transaction itself.
+		const started = Promise.withResolvers<void>();
+		const finished = vi.fn<() => void>();
+		const pending = opened.model.commands.transact(
+			Effect.sync(() => started.resolve()).pipe(
+				Effect.andThen(Effect.never),
+				Effect.ensuring(Effect.sync(finished)),
+			),
+		);
+		await started.promise;
+		// The second transaction must remain queued behind the blocked first one,
+		// and closing must discard it without ever executing its program.
+		const queuedStarted = vi.fn<() => void>();
+		const queued = opened.model.commands.transact(
+			Effect.sync(queuedStarted).pipe(
+				Effect.andThen(setCalendarDate({ year: 5 })),
+			),
+		);
+		expect(finished).not.toHaveBeenCalled();
+		expect(queuedStarted).not.toHaveBeenCalled();
+		await opened.close();
+		expect(await pending).toBeNull();
+		expect(await queued).toBeNull();
+		expect(finished).toHaveBeenCalledOnce();
+		expect(queuedStarted).not.toHaveBeenCalled();
+		expect(await opened.model.commands.undo()).toBeNull();
+		expect(report).not.toHaveBeenCalled();
+	} finally {
+		await opened.close();
+		report.mockRestore();
+	}
+});

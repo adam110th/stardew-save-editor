@@ -1,26 +1,84 @@
 import { describe, expect, it } from "vitest";
+
 import {
-	CSharpRandom,
 	calendarFestivalOn,
 	createRandomSeed,
+	CSharpRandom,
 	dateInRange,
 	festivalOn,
 	forcedWeather,
 	type GameDate,
 	greenRainDay,
 	nextDay,
+	planCalendarWeather,
 	seasonWeathers,
 	totalDays,
 	WEATHER_FLAGS,
 	weatherFromFlags,
 	weekday,
-} from "$lib/calendar";
-import { Season } from "$types/save";
+} from "$lib/editor/calendar/calendar";
+import {
+	CalendarSeason as Season,
+	type Season as SeasonName,
+} from "$lib/editor/calendar/calendarSeason.ts";
 
-const date = (season: Season, day: number, year = 1): GameDate => ({
+import { jsonRoundTrip } from "./helpers/assertions.ts";
+import { malformedFixture } from "./helpers/editor-document.ts";
+
+const date = (season: SeasonName, day: number, year = 1): GameDate => ({
 	year,
 	season,
 	day,
+});
+
+describe("calendar weather preparation", () => {
+	const prepare = (
+		day: GameDate,
+		choices: { today?: string; tomorrow?: string },
+	) =>
+		planCalendarWeather({
+			date: day,
+			daysPlayed: totalDays(day) + 1,
+			gameId: 12345,
+			legacyRandom: false,
+			choices,
+		});
+	it("retains serializable ordinary choices across a festival round trip", () => {
+		const choices = Object.freeze({ today: "Rain", tomorrow: "Wind" });
+		expect(prepare(date(Season.Spring, 13), choices).today).toBe("Festival");
+		const restored = jsonRoundTrip(choices);
+		expect(prepare(date(Season.Spring, 14), restored)).toEqual({
+			today: "Rain",
+			tomorrow: "Wind",
+		});
+		expect(choices).toEqual({ today: "Rain", tomorrow: "Wind" });
+	});
+	it("falls back for incompatible seasons without erasing ordinary choices or mod weather", () => {
+		const choices = Object.freeze({
+			today: "Storm",
+			tomorrow: "Mod.CustomRain",
+		});
+		expect(prepare(date(Season.Winter, 6), choices)).toEqual({
+			today: "Sun",
+			tomorrow: "Mod.CustomRain",
+		});
+		expect(prepare(date(Season.Spring, 6, 2), choices).today).toBe("Storm");
+	});
+	it("only permits ordinary green rain as a forecast, while honoring the fixed green rain day", () => {
+		const rainyDay = greenRainDay(2, 12345, false);
+		const ordinary = [8, 9, 10].find(
+			(day) => day !== rainyDay && day + 1 !== rainyDay,
+		);
+		if (ordinary === undefined) throw new Error("No ordinary summer test day");
+		const choices = { today: "GreenRain", tomorrow: "GreenRain" };
+		expect(prepare(date(Season.Summer, ordinary, 2), choices)).toEqual({
+			today: "Sun",
+			tomorrow: "GreenRain",
+		});
+		expect(prepare(date(Season.Summer, rainyDay, 2), choices).today).toBe(
+			"GreenRain",
+		);
+	});
 });
 
 describe("calendar", () => {
@@ -47,7 +105,10 @@ describe("calendar", () => {
 	it("finds festivals, including several-day ones", () => {
 		expect(festivalOn(date(Season.Spring, 13))?.name).toBe("Egg Festival");
 		expect(festivalOn(date(Season.Winter, 16))?.name).toBe("Night Market");
-		expect(festivalOn(date(Season.Winter, 16))?.passive).toBe(true);
+		// Only passive festival variants declare this flag in the literal catalog.
+		expect(festivalOn(date(Season.Winter, 16))).toMatchObject({
+			passive: true,
+		});
 		expect(festivalOn(date(Season.Spring, 14))).toBeUndefined();
 	});
 
@@ -77,9 +138,9 @@ describe("calendar", () => {
 		expect(dateInRange(date(Season.Fall, 0, 2))).toEqual(
 			date(Season.Fall, 1, 2),
 		);
-		expect(dateInRange(date("autumn" as Season, 5))).toEqual(
-			date(Season.Spring, 5),
-		);
+		expect(
+			dateInRange(date(malformedFixture<SeasonName>("autumn"), 5)),
+		).toEqual(date(Season.Spring, 5));
 		expect(dateInRange(date(Season.Fall, Number.NaN, Number.NaN))).toEqual(
 			date(Season.Fall, 1),
 		);
@@ -116,8 +177,15 @@ describe("weather", () => {
 			isGreenRain: true,
 		});
 		expect(Object.values(WEATHER_FLAGS.Festival).some(Boolean)).toBe(false);
-		for (const id of ["Sun", "Rain", "GreenRain", "Wind", "Storm", "Snow"])
-			expect(weatherFromFlags(WEATHER_FLAGS[id as "Sun"])).toBe(id);
+		for (const id of [
+			"Sun",
+			"Rain",
+			"GreenRain",
+			"Wind",
+			"Storm",
+			"Snow",
+		] as const)
+			expect(weatherFromFlags(WEATHER_FLAGS[id])).toBe(id);
 	});
 
 	it("knows the days with fixed weather", () => {

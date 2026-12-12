@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+**/net10.0/
+
+# Local game inspection/export artifacts; never commit binary-derived work inputs.
+/workspace/
+
+# Only transient fixture verification output is disposable; codec fixtures are committed.
+/tests/.verify/
+/tests/generated/game/

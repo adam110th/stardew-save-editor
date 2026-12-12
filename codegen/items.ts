@@ -1,5 +1,15 @@
-import type { PreserveLabel } from "./helpers.js";
-import type { TypeEnum } from "./save.js";
+/** The base product labels stored alongside flavored artisan goods. */
+export type PreserveLabel =
+	| "Wine"
+	| "Jelly"
+	| "Pickles"
+	| "Juice"
+	| "Roe"
+	| "Aged Roe"
+	| "Honey"
+	| "Bait"
+	| "Dried"
+	| "Smoked";
 
 export interface ItemBase {
 	_type: unknown;
@@ -19,7 +29,8 @@ export interface ItemBase {
 export interface RegularObject extends ItemBase {
 	_type: "Object";
 	// Basic info
-	type: TypeEnum;
+	// The catalog keeps the game's object type label, including labels added by data packs.
+	type: string;
 	category: ObjectCategory;
 	// Edibility
 	edibility?: number;
@@ -79,6 +90,7 @@ export interface Furniture extends ItemBase {
 export interface Hat extends ItemBase {
 	_type: "Hat";
 	showRealHair: boolean;
+	hidesHair?: boolean;
 	skipHairstyleOffset: boolean;
 }
 

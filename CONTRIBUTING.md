@@ -1,16 +1,18 @@
 # Contributing
 
-This project is built in NodeJS, with [Svelte 5](https://svelte.dev/) and [SvelteKit](https://svelte.dev/docs/kit/introduction).
+This project is built in NodeJS, with [Svelte 5](https://svelte.dev/) and [SvelteKit 3](https://svelte.dev/docs/kit/introduction).
 
 ## Development
 
 ### Quick Start
 
-Make sure to have [Node.js 20.19+, 22.12+ or 24+](https://nodejs.org/en/download/) installed (`.npmrc` sets `engine-strict`, so older versions fail `npm install`).
+Use [NodeJS 24](https://nodejs.org/en/download/) (24.11 or later). CI uses the same
+major version. npm installs the local [Vite+](https://viteplus.dev/) toolchain; a
+global Vite+ installation is not required.
 
 ```bash
 # Clone repository
-git clone https://github.com/adam110th/stardew-save-editor.git
+git clone https://github.com/colecrouter/stardew-save-editor.git
 
 # Install dependencies
 npm install
@@ -19,72 +21,253 @@ npm install
 npm run dev
 ```
 
-### Updating Game Assets and Data
+### Updating Game Assets
 
-The editor's game data lives in `generated/` (JSON) and `static/assets/` (textures and portraits).
-Both are committed, so the site builds without the game's files. `npm run dump` rebuilds them; run
-`npm run format` after it.
+Install the .NET 8 SDK (or a newer SDK plus the .NET 8 runtime) and a
+vanilla PC copy of Stardew Valley. Then run:
 
-#### From the game's files: `npm run dump`
+```bash
+git submodule update --init --recursive tools/xnbhack/upstream
+export STARDEW_GAME_PATH="/path/to/Stardew Valley"
+npm run dump
+```
 
-Follow [these instructions from the SDV Wiki](https://stardewvalleywiki.com/Modding:Editing_XNB_files#Unpack_game_files) to unpack the game files. Put them in a `content` folder at the root of the project (eg. `content/Characters/Abigail.png`, `content/Data/Objects.json`). `content` is git-ignored: never commit it.
+On PowerShell, set `$env:STARDEW_GAME_PATH = "C:\path\to\Stardew Valley"`.
+On macOS, point it at the directory containing `Stardew Valley.dll` inside the
+app bundle. The command runs our [XnbHack integration](tools/xnbhack) directly,
+including all transformations into `generated` and `static/assets`. SMAPI and
+mods are not needed,
+and nothing is installed into the game directory. The first run restores pinned
+NuGet dependencies. On Windows, enable Developer Mode so the integration can
+create its temporary Content link. XnbHack creates a temporary game instance,
+so it needs a
+working graphics display; on headless Linux, run `xvfb-run -a npm run dump` with
+Mesa available.
 
-Then run `npm run dump`, then `npm run format`.
+Unpacked inputs, generated catalogs and selected textures are staged together.
+They replace `content`, `generated` and `static/assets` only after extraction and
+transformation succeed, with rollback if publication fails. Temporary exports use
+`.cache/xnbhack`; build outputs stay under `tools/xnbhack/bin` and `obj`.
+The upstream source is pinned as the `tools/xnbhack/upstream` Git submodule; its
+MIT license is included there. Only running the asset dump requires initializing
+this submodule. Normal app builds and the fixture-based asset tests do not.
 
-`npm run dump` (`codegen/dump.ts`) reads only the `content` folder; it doesn't go online. It empties
-`static/assets`, then copies in the sprite sheets listed in `filesToCopy`, a portrait for each villager
-in `src/lib/NPCs.ts`, and the building textures (into `static/assets/buildings`). If you need a
-texture it doesn't copy, add it to `filesToCopy`. It writes everything in `generated/`:
+`generated/location-weather.json` joins `Data/Locations`, `Data/LocationContexts`
+and map-level `LocationContext` properties. XnbHack writes maps as TMX files under
+`content/Maps`. The normal dump regenerates this lookup as well. App
+checks and tests use the committed lookup and do not require unpacked maps.
 
-- `iteminfo.json`: every item, from `Data/Objects`, `Data/BigCraftables`, `Data/Boots`, `Data/hats`,
-  `Data/Furniture`, `Data/Weapons`, `Data/Tools`, `Data/Shirts`, `Data/Pants`, `Data/Trinkets` and
-  `Data/Mannequins`, plus the flavored artisan goods. Descriptions written as `[LocalizedText ...]`
-  are looked up in `content/Strings` (`codegen/localizedText.ts`).
-- `dimensions.json`: the size of each copied sprite sheet.
-- `cookingrecipes.json` and `craftingrecipes.json`: from `Data/CookingRecipes` and
-  `Data/CraftingRecipes`.
-- `gifttastes.json`: each villager's loved gifts, worked out from `Data/NPCGiftTastes` with the game's
-  own rules (`codegen/giftTastes.ts`). It prints any loved gift it can't match to an item.
-- `qiquests.json`: Mr. Qi's special orders, from `Data/SpecialOrders` and
-  `Strings/SpecialOrderStrings` (`codegen/specialOrderTokens.ts` fills in their text).
-- `quests.json`: `Data/Quests`, parsed by `codegen/quests.ts` the way the game reads it
-  (`Quest.getQuestFromId`), so completing a story quest in the editor can start the next one.
-- `farmanimals.json`: each animal's house, and whether it can get pregnant (`CanGetPregnant`) or eat a
-  Golden Animal Cracker (`CanEatGoldenCrackers`), from `Data/FarmAnimals`.
-- `buildings.json`: each building's description, build cost (`codegen/buildingCost.ts`) and what the
-  editor needs to upgrade it (its `buildingToUpgrade`, `validOccupantTypes`, doors, and the items the
-  game adds or moves inside, from `codegen/buildingUpgrade.ts`), from `Data/Buildings`.
+`generated/pets.json` contains supported pet appearances and icon rectangles from
+`Data/Pets`. The normal asset dump generates it and copies both cursor sheets.
+See [asset extraction](tools/xnbhack/README.md) for provenance and generator tests.
 
-#### Written by hand: `src/lib/wiki`
+If you need assets that aren't copied from that command, you can modify it in `tools/xnbhack/WorldCatalog.cs`.
 
-Some text isn't in the game's files, so it's copied by hand from the wikis into `src/lib/wiki/`. No
-script fetches it, as the wikis' Cloudflare front ends turn scripts away, so edit the files directly:
+`generated/buildings.json` includes what the editor needs to upgrade buildings (each building's
+`buildingToUpgrade`, `validOccupantTypes`, doors, and the items the game adds or moves inside), taken
+from `Data/Buildings` by `tools/xnbhack/WorldCatalog.cs`.
 
-- `villagers.json`: a description of each villager in `src/lib/NPCs.ts`, from the intro of their page
-  on the [Stardew Valley Wiki](https://stardewvalleywiki.com). Loved gifts come from the game's data
-  instead (`npm run dump`).
-- `events.json`: each event's name, description, location and villagers, from the Stardew Modding
-  Wiki's [List of Vanilla Event IDs](https://stardewmodding.wiki.gg/wiki/List_of_Vanilla_Event_IDs).
-  `tests/eventsSeen.svelte.test.ts` checks every entry has a name, a location and an ID the save
-  reads back the same, with no duplicates.
+Villager descriptions aren't in the game files: `src/lib/editor/relationships/villagers.json` is copied by hand from the [Stardew Valley Wiki](https://stardewvalleywiki.com) (CC BY-NC-SA 3.0), so edit it directly.
 
-The wiki text keeps the wikis' licences, not this project's: `villagers.json` is
-[CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/) and `events.json` is
-[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). LICENSE.md and the credits on the
-Relationships and Events pages say so; keep them up to date if the sources change.
+Event names aren't in the game files: they're kept by hand in `src/lib/editor/events/events.json`, copied from the Stardew Modding Wiki's [List of Vanilla Event IDs](https://stardewmodding.wiki.gg/wiki/List_of_Vanilla_Event_IDs) (CC BY-SA 4.0).
 
-The festival dates and weather rules in `src/lib/calendar.ts` aren't generated: they're written from
-`Data/Festivals/FestivalDates`, `Data/PassiveFestivals` and the game's weather code
-(`Game1.getWeatherModificationsForDate`, `LocationWeather`, `Utility.isGreenRainDay`), so check them
-when a game update changes festivals or weather.
+`generated/quests.json` is `Data/Quests`, parsed by `tools/xnbhack/QuestCatalog.cs` the way the game reads it
+(`Quest.getQuestFromId`), so completing a story quest in the editor can start the next one.
+
+### Progress diagnostics
+
+`generated/progress.json` supplies vanilla shipping/fishing collection membership,
+Perfection friendship thresholds, monster goals and saved achievement metadata.
+The normal asset dump regenerates it through `tools/xnbhack/ProgressCatalog.cs`.
+Its synthetic generator cases run with `npm run test:asset-dump`.
+
+`src/lib/editor/progress/progress-data.ts` reads committed saves without granting awards,
+delivering mail or triggering endgame events. Perfection takes each customized
+farmer's best whole category result, counts constructed buildings worldwide and
+uses walnuts found rather than the spendable balance. Stardrops and monster goals
+contribute only when their full category is complete; waivers add percentage points.
+Missing or ambiguous evidence produces score bounds instead of fabricated zeros.
+Progress projections consume decoded `SaveDocument` values. The generated schema
+and `SaveCodec` own scalar/container validation; commands validate proposed edits.
+Projections check optional evidence and game-specific constraints, rather than
+revalidating CLR types or integer ranges. Direct callers must supply schema-valid
+documents; malformed-input tests belong at the codec boundary.
+Stardrop mail checks use each farmer's own mailbox; only the host can inherit the
+obsolete save-level mailbox during migration.
+Mod-added requirements and runtime conditions are outside this vanilla calculation.
+
+The Achievements view separates recorded game IDs from current requirement
+diagnostics. Saved awards survive edits which lower the underlying progress;
+platform unlock state cannot be inferred. Awards without a requirement evaluator
+remain uncertain while showing their saved status. Museum donations and crop
+membership come from `generated/achievement-requirements.json`; the asset dump
+regenerates it with the other progress data. Power books follow the game's explicit
+nineteen-stat list, excluding skill books and the Queen of Sauce cookbook.
+
+Steam artwork and its provenance live in `static/assets/achievements`; the asset
+workspace preserves that maintained folder during a dump. Icon state follows saved
+award membership, independently of any platform account.
+
+Event checks use saved visit/movie/mine markers and the raccoon family's seven-day
+growth delay. Fair and Luau scores are transient game-event state, so their recorded
+awards are the only durable outcome evidence. An Infinity weapon in the selected
+farmer's inventory is positive ownership evidence; absence cannot disprove past
+ownership. Each historical fallback explains that evidence in the view instead of
+inventing counters or treating platform unlocks as known. Tests belong in
+`tests/editor/progress*.test.ts` and `achievement-diagnostics.test.ts`.
+
+Progress hides spoilers by default; only a stored explicit opt-out reveals them.
+The preference is read synchronously before creating Progress markup. Missing,
+unrecognised or inaccessible storage keeps spoilers hidden, and storage failures
+still allow a session-only toggle. This preference affects only Progress and never
+changes the save or history. Hidden awards use Data/Achievements' visibility flag
+and reveal only when the selected farmer has a recorded award; unknown award membership stays concealed. Missing
+or unrecognised catalog visibility flags are treated as hidden, and boolean
+spellings are compared without case sensitivity. Searches intentionally match the
+displayed placeholder for concealed awards: the policy hides identities and
+requirements, not award existence or counts. Evidence
+and requirement meters are omitted. Concealed artwork is sampled into a 6×6
+canvas and enlarged as a pixel mosaic. Ordinary collection and recipe checklists,
+counts and score bounds remain visible. Obelisks, Golden Clock and Golden Walnuts
+use neutral milestone names until positive saved progress exists in that category;
+Stardrop source names reveal individually when their requirement is complete.
+Other editor sections can still expose spoilers.
+
+### Collection editing
+
+Progress's Shipping collection and Fishing tabs edit the selected farmer's vanilla collection
+records. The committed `generated/progress.json` catalog bounds both projections
+and commands. Shipping covers the complete vanilla shipping collection, including
+forage and animal products as well as the crop achievement lists. Unknown entries
+and unrelated saved data remain intact. Missing dictionaries and ambiguous farmer
+identifiers are read-only; duplicate target keys are rejected atomically.
+
+Both commands accept whole counts from 0 through signed-Int32 maximum. A positive
+count adds or updates the exact collection key; zero removes that key, including
+an imported zero-valued record. Collection completion checks membership, so saving
+a zero value would not clear credit. Removal also removes that entry's metadata;
+Undo restores the full entry. Existing positive edits retain entry order and opaque
+members. Fishing keys are qualified object IDs; shipping keys are unqualified.
+
+`Farmer.caughtFish` saves `[count, largest size]`. Fishing count edits preserve the
+existing size; a new record explicitly starts with size 0 rather than an inferred
+historical size. Unknown array layouts or negative saved values remain read-only.
+Removing a fish clears its size record too. These are collection evidence edits:
+they do not sell inventory, add income, replay quests/dialogue/festivals, grant
+awards, deliver mail, or synchronize the separate lifetime `fishCaught` stat.
+The local vanilla `Stats.checkForFishingAchievements` recalculates that stat and
+checks awards/reward mail when gameplay invokes it; the editor does not promise
+immediate game-side rewards or platform unlocks. These semantics were checked
+against `Farmer.caughtFish` and `Stats.checkForFishingAchievements` in the local
+decompiled game source. Runtime game validation remains separate from save tests.
+
+Commands publish through the existing history queue; controls use captured
+farmer/item identities and immediate-field gesture grouping. Domain tests cover
+preservation, rejection, multiplayer ownership, Undo/Redo and XML export/reimport;
+Chromium component tests cover editing, read-only feedback and tab state.
+
+Collection lists follow Recipes' catalog order, with icons, recorded/missing totals,
+search by name or ID, All/Missing/Recorded filters, and 24-card incremental rendering.
+The focused card stays mounted when an edit changes its filter membership until
+blur, preserving multi-digit entry and Undo grouping. Summary counts describe saved
+key membership, including imported zero-count entries; they are not a substitute
+for the diagnostics' requirement checks. Read-only record counts remain explicit.
+Other recorded shipments are shown separately, in saved order with duplicates,
+without changing the vanilla collection denominator. Search covers those entries
+too; known object IDs get catalog names/icons and unknown IDs retain a fallback.
+These additional records are read-only and preserved through export/reimport.
+
+This slice does not make arbitrary Progress diagnostics writable. Existing recipe,
+skill, friendship and building editors retain their own domain contracts. Museum
+donation placement, walnut source flags, Stardrop sources, monster kills, power-book
+effects, waivers and historical award/event reconstruction need separate scoped
+operations before any direct editing support is claimed.
+
+### Child editing
+
+The Children tab under Relationships includes existing children from saved FarmHouse/Cabin character
+lists, including nested building interiors. Renaming changes the exact saved
+`name` and matching `friendshipData` and `giftedItems` keys for every saved farmer
+in one transaction. Missing dictionaries stay absent; values, entry order,
+parent IDs, hats, age, appearance and unknown data stay intact.
+
+This contract was checked against the local decompiled source at
+`82cfb6feb29e6d17ba2d394af4315b98467dd92f`: `Child` constructor,
+`translateName`, `checkAction`, `doneTossing` and `canTalk`; `Character.displayName`
+is XML-ignored and derived from the internal name. `Child.reloadSprite` can
+repair a missing parent at runtime; the editor deliberately does not infer that
+repair. `BirthingEvent` and `PlayerCoupleBirthingEvent` disambiguate internal
+names with spaces. Existing trailing spaces are preserved when resolving old
+keys; new names must have no surrounding whitespace or control characters.
+
+`generated/character-names.json` contains sorted `Data/Characters` keys and is
+regenerated by the normal asset dump. The initial keys were extracted from the
+local unpacked vanilla data. They reserve names even for characters absent from
+the save. Existing character names and destination friendship/gift-history keys
+also prevent collisions; records are never merged. Ambiguous names, parents,
+dictionaries, custom child classes and unsupported home types remain read-only.
+Mod-defined references beyond these vanilla fields cannot be inferred.
+
+Child portraits use the vanilla Baby/Toddler sheets copied by the asset dump.
+They select an idle frame from the saved stage, gender and skin tone; unknown
+representations retain an initial. Toddler portraits compose the front hat frame
+with Child.draw's offset and first-frame hair crop. The searchable hat combobox
+uses Inventory's catalog matching and item renderer; No hat has no item sprite.
+These idle portraits do not simulate runtime animation. Both relationship tabs retain their mounted
+controls, so switching tabs preserves private structured child drafts.
+
+Edit child opens one draft for name, gender, skin tone, days old/development stage
+and hat action. Apply submits only changed fields in one history transaction;
+Cancel abandons them all. Keep hat preserves the exact imported record, including
+custom metadata. Replacement uses the trusted Inventory factory; removal is explicit
+and does not move the previous hat to inventory.
+
+`Child.dayUpdate` increments `daysOld` then selects stages at 13, 27 and 55 days.
+An explicit age edit writes `daysOld`, `age` and serialized `Speed` together (4 for
+toddlers, 1 otherwise). It does not simulate overnight events, reposition the child,
+reset daily interaction state, or rearrange beds. `GetChildIndex` sorts siblings by
+age, so changing days can affect which bed the game assigns. Moving to a younger
+development stage requires a saved crib in the home; edits within or advancing
+from an existing stage do not introduce that requirement. Unknown saved stages
+retain the strict crib check for ages under 55 days.
+`Child.checkAction` equips hats only at stage 3; a younger
+age with a saved hat requires explicit removal, and new hats require toddler stage.
+Appearance/name edits alone preserve unfamiliar ages and hats. The age cap leaves
+room for the next signed-Int32 day increment.
+
+The form captures a revision on first input. Apply uses the command queue's
+revision check plus the captured saved address, old name and parent ID, so edits
+made while child details are being drafted require Cancel and a fresh draft. Each
+successful Apply is one Undo entry; review shows edited fields and linked
+relationship membership changes, with other serialized differences retained.
+
+Automated coverage belongs in `tests/editor/children.test.ts`,
+`children-edit.test.ts` and `children.svelte.test.ts`. For manual in-game validation, load exported
+host/cabin and player-couple saves, verify child/social-page names and hearts,
+interact with each parent/farmhand, check retained hats, sleep/save/reload, and
+verify Undo/export restores the original child and progress. No physical-device,
+screen-reader or in-game pass is implied by component/codec tests. Check each age
+boundary, sprite/gender/skin changes, hats, a younger age with explicit hat removal,
+and sibling beds across a day transition.
+
+### Inspecting game assemblies
+
+The standalone .NET CLI under `tools/game-data` inspects XML serialization
+metadata, compares catalogs with saves, and generates typed TypeScript XML codecs.
+See [game data tooling](tools/game-data/README.md) for setup, commands, input storage,
+and validation limits. Asset extraction and catalog generation use `tools/xnbhack`
+as described above.
+
+The production editor imports the committed codec in `generated/save-format/save.ts`,
+an entry module over one module per CLR namespace in `generated/save-format/save/`.
+Regenerate it with `npm run game-data:generate -- --output generated/save-format/save.ts`.
+Its browser runtime lives in `src/lib/save-format`; game assemblies are needed only
+for regeneration, not ordinary builds. Editor models use plain arrays, dictionary
+entries, null slots, and exact 64-bit integer values rather than XML wrappers.
 
 ### Reading the Save File
 
 The save format is somewhat inconsistent (in structure and consistency). My recommendation is to use a website/tool to format the save file into something more readable, then use a text editor to search for the data you need. [Here is a tool for that](https://jsonformatter.org/xml-parser).
-
-The types for the save's contents are in `codegen/save.ts` (imported as `$types/save`). No script
-writes them, so update them by hand when you find a field they're missing.
-`tests/TestSave` is a 1.6 save the tests load.
 
 ## Making Changes
 
@@ -92,59 +275,199 @@ If you want to make a contribution, just make a pull request.
 
 ### Code Style
 
-This project uses BiomeJS for linting, and for formatting JS/TS files. Prettier is used for formatting markup files. You can run `npm run check` to check for linting errors, and `npm run format` to format the files.
+Follow the explanatory-comment and readability requirements in [AGENTS.md](AGENTS.md).
+Comments should describe the intended progression and assumptions so reviewers can
+compare the implementation against that intent. Prefer expanded Svelte markup.
+The v2 application editor and comparison UI use whitespace-insensitive HTML
+formatting to keep tag delimiters readable. Keep Svelte control-flow blocks
+and their elements on separate lines; use explicit spaces where inline whitespace
+is meaningful.
 
-### Checks
+Vite+ supplies the development server, production build, Vitest, Oxlint, and
+Oxfmt through its local `vp` command. Keep using the npm scripts: `npm run dev`,
+`npm run build`, `npm test`, and `npm run lint`. Run `npm run format` to format
+TypeScript, Svelte, styles, and documentation, or `npm run format:check` to verify
+formatting. Generated game data and assets are excluded. Linting and formatting
+configuration live in `vite.config.ts` and `lint-policy.ts`. `eslint.config.mjs` adds Svelte template
+rules that Oxlint's script parser cannot check. Oxfmt remains the sole formatter.
 
-Before opening a pull request, run:
+Correctness, suspicious-code and performance rules fail linting. Additional rules
+require explicit boolean intent, checked type boundaries, exhaustive switches,
+typed test doubles and an acyclic runtime import graph. Use runtime guards for
+unknown imported data; do not replace a reported assertion with a double cast.
+Where a codec or compatibility boundary establishes a type the checker cannot
+recover, keep the exception local and explain the proof. Unused suppressions and
+lint warnings fail checks. Ordered awaits, mutation of owned arrays and immutable
+projection copies remain valid; those are ownership decisions, not syntax bans.
+
+Compiler checks also require explicit subclass overrides, complete return paths,
+and non-falling-through switches. Exact optional properties distinguish an
+omitted field from a present `undefined` value: serialized removals use deletion,
+while resettable UI state explicitly permits undefined where that is its contract.
+Access unknown extension dictionaries with brackets so they remain visibly
+distinct from declared saved fields. Do not widen every optional field merely to
+silence the checker.
+
+Oxfmt orders imports by built-in, external, internal and relative sources.
+Use `import type` when a declaration contains only types. Inline `type` specifiers
+belong in declarations that also import runtime values; otherwise
+`verbatimModuleSyntax` can preserve an empty runtime import and introduce cycles.
+`$lib/`, `$types/`, `$generated/` and `$app/` are internal prefixes. Oxlint sorts
+names inside declarations and checks duplicate imports. Comments partition
+intentional import sections. Bare side-effect imports retain their relative
+order, but value imports can move across them: preserve initialization-sensitive
+sections with comments and review CSS ordering when moving imports. Expanded
+markup uses one attribute per line in the existing whitespace-insensitive Svelte
+scopes; other components retain their rendered whitespace semantics.
+
+Vitest requires assertions to execute, including assertions inside Effect
+generators. Prefer a failing assertion which narrows a result before inspecting
+its payload, typed mocks of the replaced function, and an expected error class or
+message in throw checks. Tests intentionally constructing incomplete saves
+use the typed fixture helpers; malformed fixtures must remain visibly intentional.
+
+The generated item and texture catalogs have explicit ambient entry contracts in
+`src/types/item-catalog.d.ts`. These describe trusted generator output, not
+validation of arbitrary user input. Family-specific consumers still narrow the
+item discriminator before accessing subtype fields.
+
+`npm run check` runs linting, native TypeScript checks for the app, tests, and
+tooling, and native Svelte checks for application and test components. Run
+`npm test` to execute the test suite. Use `npm run check:types` or
+`npm run check:tooling` for the individual app and tooling scopes.
+`check:tooling` also checks `tsconfig.tools.json`, which owns Node
+browser-automation scripts and their explicitly typed page callbacks.
+The separate TypeScript configurations keep browser globals
+from silently acquiring Node declarations from test or build code. The root
+`tsconfig.json` is an empty solution that lets editors discover the app, tests
+and tooling projects. CLI checks target `tsconfig.app.json`,
+`tsconfig.tests.json` and `tsconfig.node.json` directly; both Svelte configurations
+stay at the repository root so native checking preserves component prop types. Run
+`npm run check:asset-dump` and `npm run test:asset-dump` for the .NET generator;
+these use synthetic fixtures and require no game installation. The native
+TypeScript 7 compiler is installed as `@typescript/native`; the TypeScript 6 SDK
+remains installed for integrations that need its JavaScript compiler API. Scripts
+use an explicit native compiler path to avoid ambiguous `tsc` executable names.
+
+Game-data codec fixtures are committed. Their maintained consumers participate in
+ordinary linting and tooling type checks without .NET or a generation step.
+`npm run test:game-data` exercises the codecs using Node alone. After changing the
+compiler or catalog fixtures, run `npm run game-data:fixtures` to refresh the codec
+fixtures; `npm run check:game-data:fixtures` verifies that they match the generator
+without overwriting them. These maintenance commands and
+`npm run test:game-data:compiler` require the .NET 10 SDK. Generated fixture source
+is excluded from linting and formatting, while its types are checked.
+
+Dependency installation configures Vite+ and patches the compiler integrations
+with Effect language service support. Install the recommended VS Code extensions
+and use the workspace TypeScript SDK; native TypeScript checking uses the separate
+`@typescript/native` installation. When changing
+Effect code, also inspect the complete diagnostic stream:
 
 ```bash
-npm run format   # format the code
-npm run check    # Biome lint and svelte-check
-npm test         # the Vitest suite (the same as npx vitest run)
+npm run effect:diagnostics:tests
+npm run check
+npm test -- tests/engine
 ```
 
-GitHub Actions checks every push and pull request: "Code quality"
-(`.github/workflows/lint.yml`: `npm run format:check`, `npm run build` and `npm run check`) and "Run
-Tests" (`.github/workflows/tests.yml`: `npm run test`). A push to `main` also builds the site and
-deploys it to GitHub Pages (`.github/workflows/pages.yml`).
+Warnings and suggestions need contextual review: application boundaries may
+legitimately run Effects, and Atom integrations use unstable APIs. Errors fail
+checks; suggestions are shown by the diagnostic command without turning every
+stylistic preference into a compiler failure.
 
-### Error Reporting
+The editor lives in `src/lib/editor`. Domain views separate saved representations
+from UI components. Independent edits publish valid changes immediately and group
+text/number gestures into one Undo entry ending on blur; explicit drafts coordinate
+consequences. Fallible work uses Effect; expected failures remain typed and defects
+reach the shared reporting boundary. Keep projections pure and preserve unknown
+saved data. Use existing field/controller and transaction helpers.
 
-Sentry is off unless a DSN is set at build time (`VITE_SENTRY_DSN`; see `src/hooks.client.ts`). The
-Pages workflow takes it from the repository variable `SENTRY_DSN`, and uploads source maps when
-`SENTRY_ORG`, `SENTRY_PROJECT` and the secret `SENTRY_AUTH_TOKEN` are set too. When it's on, error
-replays record the page's text unmasked (typed input stays masked), so they include names from the
-uploaded save.
+See [test commands and ownership](tests/README.md).
 
-## General Conventions
+The app and its component tests share one npm installation because they use the
+same application aliases and runtime dependencies. Separate tsconfigs provide
+the required type boundaries without introducing packages solely for checking.
+Engine contracts in `tests/engine` run in the root Vitest Node project, including
+tests that use the Effect test adapter and real Node worker threads.
 
-The code is broken up into a few sections.
+### Svelte checker compatibility
 
-- `src/lib`: Contains the core code.
-  - `src/lib/proxies`: Contains reactive proxy classes for interacting with save data.
-  - `src/lib/ui`: Contains reusable Svelte components used throughout the app.
-  - `src/lib/workers`: Contains web worker scripts for offloading heavy computations.
-- `src/routes`: Contains routes & page components for the SvelteKit app.
-- `codegen`: Contains code/asset generation scripts and utilities.
-- `docs`: Notes on what each page edits ([menu-audit.md](docs/menu-audit.md)) and on the code and security review ([code-review.md](docs/code-review.md)).
-- `generated`: Output from code generation scripts.
-- `tests`: Contains unit and integration tests for the application.
-- `static`: Contains static assets such as images, fonts, and other files served directly by the app.
+`svelte-check --tsgo` checks application and test components with native
+TypeScript 7. The previous JavaScript-host symlink-cache backport is no longer
+needed on this path. Keep the TypeScript 6 SDK installed: SvelteKit and editor
+integrations still use its compiler API. The regular editor SDK and native
+compiler SDK intentionally point to different installations.
 
-### Proxies
+### Toolchain timings
 
-The current model uses Svelte's reactivity system to create "wrappers" around existing save data. They serve 2 purposes:
+Run `npm run benchmark:toolchain -- /tmp/stardew-toolchain-benchmark` to record
+sequential wall times and command logs. The test probe uses the same 34 tests and
+two workers on both revisions. A separate `test-full-save` probe exercises the
+public-save import/export preservation cases with one worker. It uses each
+revision’s editor codec and is unsuitable for like-for-like toolchain comparisons
+across the legacy editor’s retirement. Fixed worker counts
+control these measurements only; regular test runs use Vitest's default concurrency.
+The native and Svelte probes check both app and test scopes, with Node tooling
+also included in the native probe.
 
-1. Abstract away gross-or-weird requirements for interacting with the save data.
-1. Provide reactivity, so that the Svelte app automatically updates when the underlying save data changes.
+For a revision without the harness, copy `scripts/benchmark-toolchain.mjs` outside
+the checkout, install that revision with `npm ci`, and invoke the copy with Node
+from the repository root. Use clean checkouts without a local
+`.env.sentry-build-plugin`; the harness clears `SENTRY_AUTH_TOKEN` so authenticated
+uploads do not affect build timings. Filesystem caches are not cleared. Each
+command gets one local observation, not a statistical performance claim.
+Committed observations and the compared revisions are in
+[`benchmarks/toolchain.json`](benchmarks/toolchain.json). Those original observations
+predate the `test-full-save` probe and do not establish codec performance parity.
+The original artifact's `environment.node` records only the harness launcher's
+version; child runtimes were not captured, so it does not establish that both
+revisions ran every command on the same Node version. Vite+ can select a managed
+Node independently of the launcher.
 
-Proxies can contain getters and setters to sanitize/validate data before it is written to the save file. However, this should be limited to simple checks (e.g. limiting string lengths, ensuring numbers are within a certain range, etc.). **Precedence should be given to implementing these limitations in UI components rather than in the proxies themselves.**
+New harness results record `launcherNode`, actual per-command `nodeProcesses`,
+and deduplicated `selectedNodes`, alongside revision, dirty-tree state and
+CPU/memory metadata. A small Node startup preload writes each command's
+`*.nodes.jsonl` journal; timings include that instrumentation overhead, while
+journal parsing and log publication occur afterward. Existing `NODE_OPTIONS` are
+preserved. Missing or unreadable provenance is reported and makes the harness
+exit unsuccessfully; it never substitutes the launcher's version for a child.
 
-> Our goal isn't to create a 100%-safe, standalone API; it's to provide fallbacks in cases where we might forget/overlook validations in UI.
+### Native structured cloning
 
-### Game Assets
+The browser baseline includes Safari/iOS 15.4 and native `structuredClone`.
+`npm ci`/`npm install` runs `patch-package --error-on-fail` to apply
+`patches/core-js+3.51.0.patch`, adjusting core-js 3.51.0's
+replacement policy: lack of proposed AggregateError serialization alone must not
+replace native cloning. Loss of core-js-added DOMException stacks is also accepted.
+Ordinary Error stacks, DOMException types/shared references, and the missing-native
+fallback remain checked. Automatic polyfill selection stays enabled.
+Core-js is pinned to the reviewed version. Patch application failures fail installation;
+review and regenerate the patch when upgrading core-js. Regression tests exercise
+both the direct copy and the copy Vite resolves, so a future nested installation
+cannot silently bypass the policy. Do not remove the patch without checking the
+generated production polyfills.
 
-As it stands, all game-derived content exists inside either `generated` or `static/assets` directories.
+## Source layout
 
-While ConcernedApe isn't known to DMCA fan content, we should keep what's committed to a minimum: only the textures the editor uses are copied into `static/assets`, and the unpacked `content` folder is never committed. If things get dire in the future, we should be able to remove these assets without too much hassle. Of course, that will impede ease of development.
+- `src/routes/editor`: SvelteKit pages that mount editor panels. Older public URLs
+  are served by bookmark redirects.
+- `src/lib/editor`: features own their panels, projections, commands, and data.
+  Shared editor code lives in `session` (state and transactions), `files` (import,
+  export, validation, and backups), `fields` (field bindings and controls), and
+  `workspace` (the editor shell).
+- `src/lib/save-format`: XML runtime for the generated save codec.
+- `src/lib/ui`: reusable controls, artwork, frames, and viewport primitives.
+- `tools/xnbhack`: game-data extraction and catalog generation.
+- `codegen`: application-facing catalog types.
+- `generated`: committed game-data output.
+
+Use UI-friendly immutable domain views rather than exposing raw save records to
+components. Preserve unfamiliar imported data and validate each supported mutation
+without normalizing unrelated records. File scopes own subscriptions and queued
+commands; unmount consumers before releasing their registry.
+
+## Game assets
+
+Game-derived output belongs in `generated` or `static/assets`. Avoid committing
+unchanged source game assets so they can be removed if required. Attribution and
+use constraints belong with the maintained assets, not migration reports.

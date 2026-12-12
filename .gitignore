@@ -3,6 +3,11 @@ openspec
 .idea
 .DS_Store
 node_modules
+.playwright-cli
+/output/playwright
+# Local artwork studies are preserved for reference, outside production assets.
+/output/iconography/
+/.vitest/
 /build
 /.svelte-kit
 /package
@@ -14,3 +19,8 @@ vite.config.ts.timestamp-*
 content
 # Sentry Config File
 .env.sentry-build-plugin
+
+# Local asset-unpacking builds and staging directories
+/.cache/xnbhack/
+/tools/xnbhack/**/bin/
+/tools/xnbhack/**/obj/

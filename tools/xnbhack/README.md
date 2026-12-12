@@ -1,0 +1,89 @@
+# Asset extraction
+
+Initialize the pinned source dependency from the repository root:
+
+```bash
+git submodule update --init --recursive tools/xnbhack/upstream
+```
+
+Set `STARDEW_GAME_PATH` to a vanilla installation containing `Stardew Valley.dll`,
+then run `npm run dump`. The tool calls XnbHack directly and performs all catalog
+transformations in C#. There is no Node launcher or second generation process.
+
+This requires the .NET 8 SDK (or a newer SDK plus the .NET 8 runtime) and a graphics
+display. Windows needs Developer Mode or permission to create symbolic links for
+the temporary Content link. On headless Linux, run the command through
+`xvfb-run` with Mesa installed.
+The integration calls XnbHack's API directly; it does not launch its CLI, SMAPI,
+or installed mods.
+
+The project references game assemblies in place and restores the toolkit from
+`Pathoschild.Stardew.ModBuildConfig` without importing its mod build targets.
+The toolkit's HTTP dependency is explicit because game startup scans loaded
+assemblies, including toolkit types unused by the unpacker. The TMX writer uses
+upstream's .NET Framework package; its NU1701 compatibility warning is expected.
+
+XnbHack's progress callback redirects output into a temporary workspace and
+detects failures. Unsupported shader assets are copied as XNB; other failures
+stop generation. `--clean` is deliberately not used: code generation expects all
+JSON fields, including defaults. Complete exports are transformed in the workspace
+before `content`, `generated` and `static/assets` are replaced together, with
+rollback if publication fails. Existing sibling output such as the typed save
+codec under `generated/save-format` is preserved. The temporary `Content` link in
+the host's build output is removed afterward; no files are installed into the game.
+
+The dump publishes the supported vanilla farm TMX layouts and their referenced
+tilesheets, world sprites, and flooring swatches under `static/assets/farm-maps`.
+The dump also generates `generated/farm-map-rules.json` from the same layouts.
+The viewport and save commands share those rules for placement in development
+and production.
+
+The [upstream submodule](https://github.com/Pathoschild/StardewXnbHack) is pinned to
+`e0b5d500bb8cb058c05325d1c6994765f7571256` (1.1.2). Its MIT license is in
+`upstream/LICENSE`. We compile the unpacker sources in our project rather than
+building its SMAPI-dependent project. App builds and fixture-based asset tests
+do not require the submodule, so their CI checkouts can remain unchanged.
+
+To update, check out the reviewed upstream commit in `upstream`, then commit the
+changed Git submodule pointer in this repository. Verify the host build and the
+JSON, PNG and TMX outputs before accepting an update; our output redirection also
+uses upstream's internal `UnpackContext`. Formatting and linting exclude the
+submodule so our tooling does not modify upstream source.
+
+The generator is split by domain: `CatalogGenerator` coordinates item catalogs,
+`ArtisanCatalog` derives preserved goods, `GiftCatalog` applies gift precedence,
+`QuestCatalog` resolves recipes and quest tokens, and `WorldCatalog` handles
+buildings, textures and map weather contexts. `PetCatalog` extracts pet appearance
+pairs and their icon rectangles. `npm run test:asset-dump` tests the
+production code using language-neutral regression fixtures and filesystem
+publication scenarios without a game installation.
+
+## Pet appearance assets
+
+The normal dump reads `Data/Pets` and emits `generated/pets.json`, while
+`WorldCatalog` copies `Cursors.png` and `Cursors_1_6.png`. The catalog includes
+all cat, dog and turtle breeds independently of starter/adoption eligibility.
+Breed IDs remain opaque strings. Fixture cases exercise the production C#
+extractor; application tests check the committed icon rectangles against the sheets.
+
+The initial pet lookup and new cursor sheet came from pinned unmodified 1.6.15
+[data](https://github.com/wsir78933-rgb/stardew-planner/blob/984ba4a77ace42ec5c3dbf0b75ea23472b6f9b6d/public/game-assets/1.6.15/data/Pets.json)
+and [sheet](https://github.com/wsir78933-rgb/stardew-planner/blob/984ba4a77ace42ec5c3dbf0b75ea23472b6f9b6d/public/game-assets/1.6.15/tilesheets/Cursors_1_6.png)
+mirrors. Game-derived data and artwork belong to ConcernedApe and follow the
+repository's [game-asset policy](../../README.md#legal).
+
+## Farmer appearance
+
+The dump captures appearance data while XnbHack's temporary game is running and
+writes `generated/farmer-appearance.json`. It probes a fresh farmer's accessory
+picker and the renderer's
+tint and layer flags for each atlas slot, so a game update can expose an existing
+spare slot without changing the texture size. The editor keeps imported atlas
+slots renderable even when the game's picker skips them.
+
+The same probe exports the selectable hairstyle order, front-facing crops and
+covered styles from the game's hair APIs and `Data/HairData`. Covered-only IDs
+remain available to the renderer. The dump publishes any sheets referenced by
+those crops. It also samples the game textures for skin and shoe palettes and
+reads the renderer's hat offsets and empty-slot clothing indices. Both editor
+pickers and the standing preview consume the resulting catalog.

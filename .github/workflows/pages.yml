@@ -23,27 +23,29 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    # Error reporting stays off unless this repository sets its own Sentry
+    # project: the SENTRY_DSN, SENTRY_ORG and SENTRY_PROJECT variables, plus the
+    # SENTRY_AUTH_TOKEN secret for source map upload.
     env:
-      # Error reporting is off unless these are set (Settings → Secrets and variables → Actions)
       VITE_SENTRY_DSN: ${{ vars.SENTRY_DSN }}
       SENTRY_ORG: ${{ vars.SENTRY_ORG }}
       SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
 
     steps:
-      - uses: actions/checkout@v3
-      - uses: actions/configure-pages@v1
+      - uses: actions/checkout@v7
+      - uses: actions/configure-pages@v6
         id: pages
-      - uses: actions/setup-node@v3
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
-          cache: 'npm'
+          node-version: 24
+          cache: "npm"
       - run: npm ci
       - run: npm run build
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: ./build
       - name: Deploy to GitHub Pages
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
         id: deployment
