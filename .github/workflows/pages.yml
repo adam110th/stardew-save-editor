@@ -23,7 +23,13 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    # Error reporting stays off unless this repository sets its own Sentry
+    # project: the SENTRY_DSN, SENTRY_ORG and SENTRY_PROJECT variables, plus the
+    # SENTRY_AUTH_TOKEN secret for source map upload.
     env:
+      VITE_SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+      SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+      SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
 
     steps:

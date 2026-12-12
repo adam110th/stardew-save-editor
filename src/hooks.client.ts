@@ -8,10 +8,18 @@ import {
 
 import { dev } from "$app/env";
 
-// Production reports errors; local development stays within its own console.
-if (!dev) {
+// Error reporting is opt-in per deployment: a production build reports only
+// when VITE_SENTRY_DSN names the deployer's own Sentry project. Without it (local
+// development, forks that haven't set one up) errors stay in the console and no
+// data leaves the browser. The workflow passes an empty string when the variable
+// isn't set; treat that, like a missing value, as "no Sentry project".
+const configured: unknown = import.meta.env["VITE_SENTRY_DSN"];
+const dsn =
+	typeof configured === "string" && configured !== "" ? configured : undefined;
+const reporting = !dev && dsn !== undefined;
+if (reporting) {
 	Sentry.init({
-		dsn: "https://3567a44e61e1ade55642d2d49277e73a@o4508581503172608.ingest.us.sentry.io/4508581737136128",
+		dsn,
 
 		tracesSampleRate: 1.0,
 
@@ -48,4 +56,4 @@ if (!dev) {
 }
 
 // If you have a custom error handler, pass it to `handleErrorWithSentry`
-export const handleError = dev ? undefined : handleErrorWithSentry();
+export const handleError = reporting ? handleErrorWithSentry() : undefined;

@@ -4,10 +4,17 @@ import { sequence } from "@sveltejs/kit/hooks";
 
 import { dev } from "$app/env";
 
-// Production reports errors; local development stays within its own console.
-if (!dev) {
+// Same opt-in as the client: report only when the build names a Sentry project.
+// The site is prerendered, so this mainly covers build-time rendering errors.
+// The workflow passes an empty string when the variable isn't set; treat
+// that, like a missing value, as "no Sentry project".
+const configured: unknown = import.meta.env["VITE_SENTRY_DSN"];
+const dsn =
+	typeof configured === "string" && configured !== "" ? configured : undefined;
+const reporting = !dev && dsn !== undefined;
+if (reporting) {
 	Sentry.init({
-		dsn: "https://3567a44e61e1ade55642d2d49277e73a@o4508581503172608.ingest.us.sentry.io/4508581737136128",
+		dsn,
 
 		tracesSampleRate: 1.0,
 
@@ -17,7 +24,7 @@ if (!dev) {
 }
 
 // If you have custom handlers, make sure to place them after `sentryHandle()` in the `sequence` function.
-export const handle = dev ? undefined : sequence(sentryHandle());
+export const handle = reporting ? sequence(sentryHandle()) : undefined;
 
 // If you have a custom error handler, pass it to `handleErrorWithSentry`
-export const handleError = dev ? undefined : handleErrorWithSentry();
+export const handleError = reporting ? handleErrorWithSentry() : undefined;

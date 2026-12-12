@@ -95,15 +95,21 @@ export default defineConfig(({ mode }) => ({
 	lint: lintPolicy,
 
 	plugins: [
-		mode === "production"
+		// The Sentry build plugin (release tagging and source map upload) runs only
+		// for a deployment with its own Sentry project, named by these variables.
+		mode === "production" && (process.env["VITE_SENTRY_DSN"] ?? "") !== ""
 			? sentrySvelteKit({
 					// Sentry 11 accepts bundler options directly; explicit credentials
 					// also let benchmarks suppress uploads despite a local dotenv file.
 					...(process.env["SENTRY_AUTH_TOKEN"] === undefined
 						? {}
 						: { authToken: process.env["SENTRY_AUTH_TOKEN"] }),
-					org: "cole-crouter",
-					project: "stardew-save-editor",
+					...(process.env["SENTRY_ORG"] === undefined
+						? {}
+						: { org: process.env["SENTRY_ORG"] }),
+					...(process.env["SENTRY_PROJECT"] === undefined
+						? {}
+						: { project: process.env["SENTRY_PROJECT"] }),
 					bundleSizeOptimizations: {
 						excludeReplayIframe: true,
 						excludeReplayShadowDom: true,
