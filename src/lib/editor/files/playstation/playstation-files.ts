@@ -1,4 +1,7 @@
 import {
+	ArchiveTooLargeError,
+	largestArchive,
+	largestReadFile,
 	normalisePath,
 	type PlayStationEntry,
 	readZipEntries,
@@ -11,17 +14,22 @@ import {
 // Encrypted disk images are tens of megabytes and can't be opened in the browser
 // anyway. Recording their path without reading them keeps folder drops fast while
 // still letting the analyser pair each image with its sealed key.
-const largestReadFile = 32 * 1024 * 1024;
-
 async function entryFromFile(
 	file: File,
 	path: string,
 ): Promise<PlayStationEntry> {
-	const bytes =
-		file.size > largestReadFile
-			? new Uint8Array()
-			: new Uint8Array(await file.arrayBuffer());
-	return { path: normalisePath(path), bytes };
+	if (file.size > largestReadFile)
+		return { path: normalisePath(path), bytes: new Uint8Array(), unread: true };
+	return {
+		path: normalisePath(path),
+		bytes: new Uint8Array(await file.arrayBuffer()),
+	};
+}
+
+// Check a ZIP's size before reading it into memory at all.
+async function entriesFromZip(file: File): Promise<PlayStationEntry[]> {
+	if (file.size > largestArchive) throw new ArchiveTooLargeError();
+	return readZipEntries(new Uint8Array(await file.arrayBuffer()));
 }
 
 /** Expand picked files: ZIPs are unpacked, folder picks keep their relative paths. */
@@ -31,7 +39,7 @@ export async function entriesFromFiles(
 	const entries: PlayStationEntry[] = [];
 	for (const file of files) {
 		if (/\.zip$/i.test(file.name))
-			entries.push(...readZipEntries(new Uint8Array(await file.arrayBuffer())));
+			entries.push(...(await entriesFromZip(file)));
 		// webkitRelativePath is set by folder pickers and empty for single files.
 		else
 			entries.push(
@@ -60,7 +68,7 @@ export async function entriesFromDrop(
 	const entries: PlayStationEntry[] = [];
 	for (const { file, path } of files) {
 		if (/\.zip$/i.test(file.name))
-			entries.push(...readZipEntries(new Uint8Array(await file.arrayBuffer())));
+			entries.push(...(await entriesFromZip(file)));
 		else entries.push(await entryFromFile(file, path));
 	}
 	return entries;

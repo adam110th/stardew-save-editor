@@ -10,8 +10,10 @@ import { describe, expect, it } from "vitest";
 
 import {
 	analysePlayStationFiles,
+	ArchiveTooLargeError,
 	buildPlayStationZip,
 	createdFromUniqueId,
+	largestReadFile,
 	type PlayStationEntry,
 	playStationZipName,
 	readRootFields,
@@ -251,5 +253,80 @@ describe("PlayStation container rebuild", () => {
 		expect(() =>
 			buildPlayStationZip(analysis, "Missing_1", new Uint8Array()),
 		).toThrow("The farm Missing_1 is not in this PlayStation save.");
+	});
+
+	it("returns only the container, leaving files dropped beside it behind", () => {
+		// A drop of the whole USB folder can carry the encrypted export too; the
+		// encryption tool must receive only the decrypted container.
+		const entries = [
+			...decryptedContainer(),
+			{ path: "PS4/SAVEDATA/stray/SAVEDATA00.bin", bytes: sealedKey(10) },
+			{ path: "notes.txt", bytes: strToU8("hello") },
+		];
+		const analysis = analysePlayStationFiles(entries);
+		if (analysis.kind !== "decrypted")
+			throw new Error("expected a decrypted container");
+		const zip = unzipSync(
+			buildPlayStationZip(
+				analysis,
+				"Wookies_450650579",
+				strToU8(mainSave("Frog", 1)),
+			),
+		);
+		expect(
+			Object.keys(zip).every((path) => path.startsWith("SAVEDATA00/")),
+		).toBe(true);
+		expect(Object.keys(zip)).toHaveLength(decryptedContainer().length);
+	});
+
+	it("refuses to rebuild a container with a file too large to have been read", () => {
+		// An unread placeholder written back would replace a real file with an empty one.
+		const entries = [
+			...decryptedContainer(),
+			{
+				path: "SAVEDATA00/huge.bin",
+				bytes: new Uint8Array(),
+				unread: true as const,
+			},
+		];
+		const analysis = analysePlayStationFiles(entries);
+		if (analysis.kind !== "decrypted")
+			throw new Error("expected a decrypted container");
+		expect(() =>
+			buildPlayStationZip(
+				analysis,
+				"Wookies_450650579",
+				strToU8(mainSave("Frog", 1)),
+			),
+		).toThrow("SAVEDATA00/huge.bin is too large to include.");
+	});
+});
+
+describe("PlayStation ZIP limits", () => {
+	it("leaves an oversized member unread instead of inflating it", () => {
+		// Zeros compress to almost nothing, so this is the shape of a ZIP bomb.
+		const zip = zipSync({
+			"SAVEDATA00/big.bin": new Uint8Array(largestReadFile + 1),
+			"SAVEDATA00/small.txt": strToU8("ok"),
+		});
+		const entries = readZipEntries(zip);
+		expect(
+			entries.find((entry) => entry.path === "SAVEDATA00/big.bin"),
+		).toEqual({
+			path: "SAVEDATA00/big.bin",
+			bytes: new Uint8Array(),
+			unread: true,
+		});
+		expect(
+			entries.find((entry) => entry.path === "SAVEDATA00/small.txt")?.bytes,
+		).toEqual(strToU8("ok"));
+	});
+
+	it("rejects a ZIP whose members together inflate past the archive limit", () => {
+		// Each member is under the per-file limit; only the total gives it away.
+		const member = new Uint8Array(largestReadFile);
+		const files: Record<string, Uint8Array> = {};
+		for (let index = 0; index < 9; index += 1) files[`part${index}`] = member;
+		expect(() => readZipEntries(zipSync(files))).toThrow(ArchiveTooLargeError);
 	});
 });

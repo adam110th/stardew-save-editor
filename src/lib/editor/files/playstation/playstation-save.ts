@@ -19,7 +19,24 @@ import { strFromU8, strToU8, unzipSync, zipSync, zlibSync } from "fflate";
 export interface PlayStationEntry {
 	path: string;
 	bytes: Uint8Array;
+	/**
+	 * True when the file was too large to read and `bytes` is an empty placeholder.
+	 * Encrypted disk images are recorded this way so they can be paired with their
+	 * sealed keys; a placeholder must never be written back as if it were the file.
+	 */
+	unread?: true;
 }
+
+// Size limits for untrusted input. Real decrypted Stardew containers are a few
+// megabytes (a large farm's main save is ~400 KB compressed), and an encrypted
+// export is one ~60 MB image. The limits leave room for that while stopping a
+// crafted ZIP from inflating gigabytes and exhausting the tab's memory.
+/** Files larger than this are recorded as unread placeholders. */
+export const largestReadFile = 32 * 1024 * 1024;
+/** A dropped ZIP, or the total it inflates to, may not exceed this. */
+export const largestArchive = 256 * 1024 * 1024;
+/** SaveGameInfo is ~100-250 KB in real saves; anything far larger isn't one. */
+const largestSaveGameInfo = 8 * 1024 * 1024;
 
 /** What the farm picker shows for each farm folder in a decrypted container. */
 export interface PlayStationFarm {
@@ -80,15 +97,52 @@ export function createdFromUniqueId(id: string): Date | undefined {
 const utf8 = new TextDecoder("utf-8", { ignoreBOM: true });
 const decodeText = (bytes: Uint8Array) => utf8.decode(bytes);
 
-/** Unpack a dropped ZIP into entries with normalised "/" paths. */
+/**
+ * Unpack a dropped ZIP into entries with normalised "/" paths.
+ * Large members are not inflated: they become unread placeholders, like large
+ * loose files. The sizes come from the ZIP's own headers; fflate inflates into a
+ * buffer of exactly that size, so a member claiming to be small can't grow past it.
+ */
 export function readZipEntries(bytes: Uint8Array): PlayStationEntry[] {
-	const files = unzipSync(bytes);
-	return (
-		Object.entries(files)
-			.map(([path, data]) => ({ path: normalisePath(path), bytes: data }))
-			// Directory records carry no data and end in "/"; they add nothing.
-			.filter((entry) => entry.path !== "" && !entry.path.endsWith("/"))
+	if (bytes.length > largestArchive) throw new ArchiveTooLargeError();
+	const skipped: string[] = [];
+	let total = 0;
+	const files = unzipSync(bytes, {
+		filter: (file) => {
+			if (file.originalSize > largestReadFile) {
+				skipped.push(file.name);
+				return false;
+			}
+			total += file.originalSize;
+			// Stop a ZIP of many medium files from adding up to a bomb.
+			if (total > largestArchive) throw new ArchiveTooLargeError();
+			return true;
+		},
+	});
+	const entries: PlayStationEntry[] = [
+		...Object.entries(files).map(([path, data]) => ({
+			path: normalisePath(path),
+			bytes: data,
+		})),
+		...skipped.map((path) => ({
+			path: normalisePath(path),
+			bytes: new Uint8Array(),
+			unread: true as const,
+		})),
+	];
+	// Directory records carry no data and end in "/"; they add nothing.
+	return entries.filter(
+		(entry) => entry.path !== "" && !entry.path.endsWith("/"),
 	);
+}
+
+/** Thrown for archives beyond the size limits; the panel explains it to the user. */
+export class ArchiveTooLargeError extends Error {
+	constructor() {
+		super(
+			"This ZIP is larger than any PlayStation Stardew save. Choose the ZIP of a single save.",
+		);
+	}
 }
 
 /** Windows ZIPs and folder drops may use "\" or a leading "./"; store one form. */
@@ -250,7 +304,8 @@ function summariseFarm(
 	);
 	// Without SaveGameInfo the folder name still identifies the farm, and the
 	// game itself shows no details for it either, so leave the rest blank.
-	if (info === undefined)
+	// A missing or implausibly large SaveGameInfo can't be summarised safely.
+	if (info === undefined || info.length > largestSaveGameInfo)
 		return {
 			folder,
 			farmName: folder.slice(0, folder.lastIndexOf("_")),
@@ -297,14 +352,16 @@ export function readRootFields(
 ): Map<string, string> {
 	const wanted = new Set(names);
 	const found = new Map<string, string>();
-	const tag = /<(\/?)([A-Za-z_][\w.:-]*)[^>]*?(\/?)>/g;
+	// Attributes may not contain "<": otherwise every unclosed "<" in a crafted
+	// file would scan to the end of the text, which takes quadratic time.
+	const tag = /<(\/?)([A-Za-z_][\w.:-]*)[^<>]*?(\/?)>/g;
 	let depth = 0;
 	// Start index of the content of a wanted depth-2 element we are inside.
 	let open: { name: string; start: number } | undefined;
 	for (let match = tag.exec(xml); match; match = tag.exec(xml)) {
 		const [whole, closing = "", name = "", selfClosing = ""] = match;
-		// Skip the XML declaration, comments and other non-element markup.
-		if (whole.startsWith("<?") || whole.startsWith("<!")) continue;
+		// The name must start with a letter or "_", so the XML declaration ("<?")
+		// never matches. Stardew writes no comments or CDATA, so they aren't handled.
 		if (closing !== "") {
 			if (open && depth === 2 && open.name === name) {
 				found.set(name, decodeEntities(xml.slice(open.start, match.index)));
@@ -360,9 +417,10 @@ export function buildPlayStationZip(
 		(entry) => entry.path === infoPath,
 	);
 	if (originalInfo !== undefined) {
+		// Decode only the <player> element rather than the whole multi-megabyte save.
 		const info = rebuildSaveGameInfo(
 			decodeText(originalInfo.bytes),
-			decodeText(editedSave),
+			decodeText(playerBytes(editedSave)),
 		);
 		// If the edited save has no recognisable player, keeping the old summary is
 		// safer than writing a broken one; the game only uses it for the load menu.
@@ -370,11 +428,53 @@ export function buildPlayStationZip(
 	}
 
 	const files: Record<string, [Uint8Array, { level: 0 }]> = {};
-	for (const entry of analysis.entries)
+	for (const entry of analysis.entries) {
+		// Only the container goes back. A drop can also hold the encrypted export or
+		// other stray files beside it, which the encryption tool must not receive.
+		if (!entry.path.startsWith(analysis.root)) continue;
+		// A placeholder inside the container would silently replace a real file
+		// with an empty one; refuse instead of producing a damaged save.
+		if (entry.unread === true)
+			throw new Error(
+				`${entry.path} is too large to include. This doesn't look like a Stardew Valley save.`,
+			);
 		// Store without compression: the main save is already zlib data, and
 		// decryption tools hand out stored ZIPs too.
 		files[entry.path] = [replaced.get(entry.path) ?? entry.bytes, { level: 0 }];
+	}
 	return zipSync(files);
+}
+
+/**
+ * The bytes from "<player>" to just past "</player>", or the whole save if either
+ * marker is missing (rebuildSaveGameInfo then finds no player and keeps the old file).
+ * Both markers are ASCII, so a byte search finds the same positions as a text search.
+ */
+function playerBytes(save: Uint8Array): Uint8Array {
+	const start = indexOfBytes(save, strToU8("<player>"), 0);
+	if (start < 0) return save;
+	const close = strToU8("</player>");
+	const end = indexOfBytes(save, close, start);
+	return end < 0 ? save : save.subarray(start, end + close.length);
+}
+
+function indexOfBytes(haystack: Uint8Array, needle: Uint8Array, from: number) {
+	const first = needle[0];
+	// Jump between occurrences of the first byte, then compare the rest.
+	for (
+		let at = haystack.indexOf(first ?? 0, from);
+		at >= 0 && at + needle.length <= haystack.length;
+		at = haystack.indexOf(first ?? 0, at + 1)
+	) {
+		let matched = true;
+		for (let offset = 1; offset < needle.length; offset++)
+			if (haystack[at + offset] !== needle[offset]) {
+				matched = false;
+				break;
+			}
+		if (matched) return at;
+	}
+	return -1;
 }
 
 /** Re-root the edited save's <player> under the original SaveGameInfo header. */

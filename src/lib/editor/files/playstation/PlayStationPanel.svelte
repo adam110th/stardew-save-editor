@@ -4,6 +4,7 @@
 	import { entriesFromDrop, entriesFromFiles } from "./playstation-files.ts";
 	import {
 		analysePlayStationFiles,
+		ArchiveTooLargeError,
 		type PlayStationAnalysis,
 		type PlayStationEntry,
 		type PlayStationFarm,
@@ -40,6 +41,11 @@
 			if (result.kind === "unrecognised") readError = result.reason;
 			else analysis = result;
 		} catch (cause) {
+			// Oversized archives are an expected refusal with their own explanation.
+			if (cause instanceof ArchiveTooLargeError) {
+				readError = cause.message;
+				return;
+			}
 			console.error("PlayStation save could not be read", cause);
 			readError =
 				"These files could not be read. If it's a ZIP, check it opens on your computer and try again.";
@@ -210,7 +216,7 @@
 						<code>{save.saveName}.bin</code>
 						· {save.titleId || "Unknown title"} · key set {save.keyset}
 						{#if save.accountId}
-							· account ID <code>{save.accountId}</code>
+							· account ID <code data-sentry-mask="">{save.accountId}</code>
 						{/if}
 					</li>
 				{/each}
@@ -228,7 +234,7 @@
 					in <code>{decrypted.titleId}</code>
 				{/if}
 				{#if decrypted.accountId}
-					· account ID <code>{decrypted.accountId}</code>
+					· account ID <code data-sentry-mask="">{decrypted.accountId}</code>
 				{/if}
 			</p>
 
@@ -250,7 +256,11 @@
 				<tbody>
 					{#each decrypted.farms as farm (farm.folder)}
 						<tr>
-							<th scope="row">
+							<!-- Player-chosen names are personal; keep them out of session replays. -->
+							<th
+								scope="row"
+								data-sentry-mask=""
+							>
 								{farm.farmName ?? farm.folder} Farm
 								{#if farm.farmerName}
 									<span class="farmer">{farm.farmerName}</span>
