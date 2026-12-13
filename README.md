@@ -1,6 +1,6 @@
 # Stardew Valley Save Editor
 
-A browser-based editor for Stardew Valley saves. [Open the hosted editor](https://colecrouter.github.io/stardew-save-editor/).
+A browser-based editor for Stardew Valley saves. [Open the hosted editor](https://adam110th.github.io/stardew-save-editor/).
 
 ## Features
 

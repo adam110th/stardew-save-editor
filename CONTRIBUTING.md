@@ -12,7 +12,7 @@ global Vite+ installation is not required.
 
 ```bash
 # Clone repository
-git clone https://github.com/colecrouter/stardew-save-editor.git
+git clone https://github.com/adam110th/stardew-save-editor.git
 
 # Install dependencies
 npm install
