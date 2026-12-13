@@ -35,9 +35,59 @@ V2 accepts saves tagged **Stardew Valley 1.6.x**; older versions are rejected.
 Recognized saved fields can be edited, while unfamiliar or ambiguous data may be
 read-only. Modded-save support is not guaranteed.
 
-Console save extraction and repacking are outside this editor's supported workflow.
-Browser file access and save replacement depend on the device and operating system;
+PlayStation 4 saves (including the PS4 version played on a PS5) can be edited once
+they are decrypted; see [PlayStation saves](#playstation-saves). Other consoles'
+saves are not supported. Browser file access and save replacement depend on the device and operating system;
 see the [save guide](SUPPORT.md) for platform instructions.
+
+## PlayStation saves
+
+Browsers cannot decrypt PlayStation saves, so decryption and encryption happen on
+[GarlicSaves](https://garlicsaves.com), and the editor handles everything in between.
+You need a USB drive formatted as FAT32 or exFAT.
+
+1. **Export the save to USB.** Close Stardew Valley, plug in the USB drive, then:
+   - **PS5:** Settings → Saved Data and Game/App Settings → Saved Data (PS4) →
+     Upload or Delete from Console Storage → Copy to USB Drive. Select
+     Stardew Valley, tick its save, and choose **Copy**.
+   - **PS4:** Settings → Application Saved Data Management → Saved Data in System
+     Storage → Copy to USB Storage Device. Select Stardew Valley and copy its save.
+
+   The drive now holds `PS4/SAVEDATA/<account ID>/CUSA26625/` containing two files:
+   `SAVEDATA00` and `SAVEDATA00.bin`. Copy that whole folder to your computer and
+   keep it as your backup until the edited save loads.
+
+2. **Decrypt it on GarlicSaves.** On [garlicsaves.com](https://garlicsaves.com),
+   choose to decrypt and upload **both** `SAVEDATA00` and `SAVEDATA00.bin` from
+   that folder. If the site asks for details, drop the encrypted folder on the
+   editor's **PlayStation 4 save** panel first: it shows the title ID, key set and
+   account ID.
+3. **Save the decrypted ZIP locally.** Download the ZIP GarlicSaves returns, for
+   example `Stardew_Valley_CUSA26625_dec-….zip`. You don't need to unzip it.
+4. **Edit it in the editor.** Open the [hosted editor](https://adam110th.github.io/stardew-save-editor/)
+   and drop the decrypted ZIP on the **PlayStation 4 save** panel, or use
+   **Choose ZIP**. Every farm on the console is in this one save; pick yours by
+   its name, creation date, gold and in-game date, then choose **Edit**. Make your
+   changes and choose **Download for PS4**. The download,
+   `Stardew_Valley_CUSA26625_<farm>_edited.zip`, has your farm replaced and every
+   other farm and file unchanged.
+5. **Encrypt it again on GarlicSaves.** Choose to encrypt, upload the
+   `…_edited.zip`, and give the account ID from step 2 if asked. Download the
+   encrypted result.
+6. **Copy it back to the console.** Put the encrypted `SAVEDATA00` and
+   `SAVEDATA00.bin` on the USB drive in the same `PS4/SAVEDATA/<account ID>/CUSA26625/`
+   folder they came from, replacing the old ones, then:
+   - **PS5:** Settings → Saved Data and Game/App Settings → Saved Data (PS4) →
+     Copy or Delete from USB Drive → select the save → **Copy**.
+   - **PS4:** Settings → Application Saved Data Management → Saved Data on USB
+     Storage Device → Copy to System Storage.
+
+   Confirm the overwrite, then start the game and load the farm.
+
+If you have PlayStation Plus, the console may sync an older cloud save over the
+edited one; turning off automatic upload for Stardew Valley until you've checked
+the edit avoids that. The [save guide](SUPPORT.md#playstation-4) has more detail,
+including other decryption tools for jailbroken consoles.
 
 ## Development
 
