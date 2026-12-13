@@ -257,7 +257,7 @@
 						</li>
 					</ol>
 					<a
-						href="https://github.com/colecrouter/stardew-save-editor/blob/main/SUPPORT.md"
+						href="https://github.com/adam110th/stardew-save-editor/blob/main/SUPPORT.md"
 					>
 						Save locations &amp; replacement guide ↗
 					</a>

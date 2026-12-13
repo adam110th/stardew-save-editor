@@ -181,7 +181,7 @@ the browser and operating system.
 - **Modded or console saves:** broad compatibility is not certified. The editor
   does not install mods, extract console saves or repack proprietary containers.
 
-For an editor problem, [open a GitHub issue](https://github.com/colecrouter/stardew-save-editor/issues)
+For an editor problem, [open a GitHub issue](https://github.com/adam110th/stardew-save-editor/issues)
 with the editor version/branch, game version, browser/device, steps, expected result
 and visible error. Share a save only if you are comfortable making its contents
 public. For game save recovery or platform transfer questions, start with the
@@ -217,7 +217,7 @@ creation date is read from the farm's ID, which the game sets to the seconds sin
 ## Sharing a save with a bug report
 
 Attach a ZIP containing a copy of the relevant save to the
-[GitHub issue](https://github.com/colecrouter/stardew-save-editor/issues/new/choose).
+[GitHub issue](https://github.com/adam110th/stardew-save-editor/issues/new/choose).
 If you cannot make a ZIP, adding `.txt` to a **copy** can make it attachable. That
 suffix is for the issue attachment only; retain the original game's filename.
 Screenshots and reproduction steps help identify the problem before anyone needs

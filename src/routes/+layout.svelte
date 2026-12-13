@@ -39,7 +39,7 @@
 <!-- GITHUB LOGO -->
 <a
 	class:v2-repository={inWorkspace}
-	href="https://github.com/colecrouter/stardew-save-editor"
+	href="https://github.com/adam110th/stardew-save-editor"
 	aria-label="GitHub repository link"
 	target="_blank"
 	rel="noreferrer"
