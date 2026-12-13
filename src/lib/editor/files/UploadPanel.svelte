@@ -142,7 +142,15 @@
 	<header class="brand">
 		<AppMark size={144} />
 
-		<h1>Stardew Save Editor</h1>
+		<!-- Each word is its own span so wide screens can stack the name in the
+		     side column; the spaces keep the accessible name "Stardew Save Editor". -->
+		<h1>
+			<span>Stardew</span>
+
+			<span>Save</span>
+
+			<span>Editor</span>
+		</h1>
 	</header>
 
 	<StudyFrame>
@@ -441,6 +449,37 @@
 	.brand h1 {
 		margin: 8px 0 0;
 		font-size: clamp(32px, 5vw, 48px);
+	}
+	/* On wide screens the brand moves into a column beside the frame, so the
+	   upload controls start near the top of the window instead of below a
+	   tall header. Narrower screens keep it stacked above the frame. */
+	@media (min-width: 1100px) {
+		.entry {
+			display: grid;
+			grid-template-columns: 180px minmax(0, 1100px);
+			column-gap: 24px;
+			align-items: start;
+			justify-content: center;
+			/* The frame keeps its own 1100px cap; the column and gap sit beside it. */
+			max-width: calc(1100px + 180px + 24px);
+			/* Leave room for the GitHub corner ribbon in the top-left. */
+			padding-inline: calc(14px + 3rem) 24px;
+			margin-block-start: 24px;
+		}
+		.brand {
+			/* Stay in view while the page scrolls past the upload panel. */
+			position: sticky;
+			top: 24px;
+			margin: 0;
+		}
+		.brand h1 {
+			font-size: 36px;
+			line-height: 1.15;
+		}
+		/* One word per line: Stardew / Save / Editor. */
+		.brand h1 span {
+			display: block;
+		}
 	}
 	.welcome {
 		display: grid;
