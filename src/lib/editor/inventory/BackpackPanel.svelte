@@ -10,6 +10,7 @@
 	import BackpackItemEditor from "./BackpackItemEditor.svelte";
 	import BackpackItemPicker from "./BackpackItemPicker.svelte";
 	import BackpackItemVisual from "./BackpackItemVisual.svelte";
+	import { createCatalogDrag } from "./catalog-drag.svelte.ts";
 	import {
 		createInventoryDrag,
 		type InventoryDragSource,
@@ -96,6 +97,20 @@
 		},
 	});
 	onDestroy(drag.dispose);
+	// Items dragged out of the Add item list land in any empty slot of the open
+	// backpack or chest. They use the same add command as the picker's Add button.
+	const catalogDrag = createCatalogDrag({
+		token: `${dragToken}-catalog`,
+		root: () => inventory,
+		visibleOwners: () => [backpack, selection.chest],
+		ownerOf: selection.ownerOf,
+		busy: () => moving || adding,
+		add: (item, catalogId) => {
+			void addDropped(item, catalogId);
+		},
+	});
+	onDestroy(catalogDrag.dispose);
+	let adding = $state(false);
 	const matchingChests = $derived(selection.matchingChests);
 	const chest = $derived(selection.chest);
 	const selectedOwner = $derived(selection.selectedOwner);
@@ -160,10 +175,17 @@
 			drag.clearHighlight();
 		}
 	}
-	async function changeSlot(change: SlotChange) {
-		if (!selectedOwner || !selected || isEquipment(selected)) return false;
-		const ownerId = selectedOwner.ownerId;
-		const target = selected;
+	// Add or remove in one slot. The target defaults to the selected slot (the
+	// picker's Add button and the editor's Remove); a drop names its own slot.
+	async function changeSlot(change: SlotChange, slot = selected) {
+		const owner =
+			slot === selected ? selectedOwner : slot && selection.ownerOf(slot);
+		if (!owner || !slot || isEquipment(slot)) return false;
+		const ownerId = owner.ownerId;
+		const target = slot;
+		// Only a change to the selected slot moves the inspector onto the new item.
+		// A drop elsewhere leaves the picker open so more items can be dragged in.
+		const followsSelection = target.entityId === selected?.entityId;
 		const version = selection.version;
 		const invokingControl = document.activeElement;
 		operationError = "";
@@ -188,7 +210,10 @@
 		}
 		// The exact committed replacement pair keeps selection stable even if a later
 		// queued Undo runs before this callback completes. Later user selection wins.
-		if (selection.followReplacement(result.success.entityId, version)) {
+		if (
+			followsSelection &&
+			selection.followReplacement(result.success.entityId, version)
+		) {
 			await tick();
 			if (
 				change.kind === "add" &&
@@ -198,6 +223,15 @@
 				await selection.focus(version);
 		}
 		return true;
+	}
+	async function addDropped(item: InventorySlot, catalogId: string) {
+		if (adding) return;
+		adding = true;
+		try {
+			await changeSlot({ kind: "add", catalogId }, item);
+		} finally {
+			adding = false;
+		}
 	}
 	async function removeSelected() {
 		if (removing) return;
@@ -216,7 +250,8 @@
 		class="slot"
 		class:equipment-slot={isEquipment(item)}
 		class:active={selected?.entityId === item.entityId}
-		class:drop-target={drag.targetId === item.entityId}
+		class:drop-target={drag.targetId === item.entityId ||
+			catalogDrag.targetId === item.entityId}
 		aria-pressed={selected?.entityId === item.entityId}
 		aria-label={slotLabel(item)}
 		data-inventory-entity={item.entityId}
@@ -231,9 +266,20 @@
 		onpointerup={drag.pointerUp}
 		onpointercancel={drag.pointerCancel}
 		ondragstart={(event) => drag.startNative(event, item)}
-		ondragover={(event) => drag.overNative(event, item)}
-		ondragleave={() => drag.leaveNative(item)}
-		ondrop={(event) => drag.dropNative(event, item)}
+		ondragover={(event) => {
+			// Each controller only reacts to its own drag type: slot moves or new
+			// items dragged from the Add item list.
+			drag.overNative(event, item);
+			catalogDrag.overNative(event, item);
+		}}
+		ondragleave={() => {
+			drag.leaveNative(item);
+			catalogDrag.leaveNative(item);
+		}}
+		ondrop={(event) => {
+			drag.dropNative(event, item);
+			catalogDrag.dropNative(event, item);
+		}}
 		ondragend={drag.endNative}
 	>
 		{#if !isEquipment(item)}
@@ -461,6 +507,7 @@
 							: "backpack"}
 						entries={catalogChoices}
 						error={operationError}
+						drag={catalogDrag}
 						onadd={(id) => changeSlot({ kind: "add", catalogId: id })}
 					/>
 				{:else}
