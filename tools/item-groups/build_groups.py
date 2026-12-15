@@ -15,9 +15,10 @@ col = {name: i for i, name in enumerate(head)}
 def clean(cells):
     return [str(c).strip() for c in cells if c is not None and str(c).strip()]
 
-# Typing this phrase into the corrected Parent Group removes the item from the
-# Add item list altogether (placeholder objects such as Seed Spot).
-EXCLUDE = "exclude this from item list"
+# A corrected Parent Group that starts with "Exclude" (e.g. "Exclude this from
+# item list") removes the item from the Add item list altogether (placeholder
+# objects such as Seed Spot). Any wording works, since no real group starts so.
+EXCLUDE = "exclude"
 paths, index, items, excluded = [], {}, {}, []
 def path_id(path):
     key = tuple(path)
@@ -30,7 +31,7 @@ for r in rows[1:]:
     item = r[col["Item"]]
     if not item: continue
     corrected = clean(r[col["Correct: Parent Group"]:col["Correct: SubType2"] + 1])
-    if corrected and corrected[0].lower() == EXCLUDE:
+    if corrected and corrected[0].lower().startswith(EXCLUDE):
         excluded.append(str(item))
         continue
     primary = corrected or clean(r[col["Parent Group"]:col["SubType2"] + 1])

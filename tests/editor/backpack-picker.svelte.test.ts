@@ -66,7 +66,7 @@ it("searches name and both ID forms, opens the chosen row in place, and explicit
 	}
 });
 
-it("keeps every result in one scrolling list, rendering more as needed, and resets when filtering", async () => {
+it("keeps every result in one list without its own scroller, rendering more as needed", async () => {
 	const candidateEntries = Array.from({ length: 101 }, (_, index) =>
 		entry(
 			`item:${index}`,
@@ -98,17 +98,18 @@ it("keeps every result in one scrolling list, rendering more as needed, and rese
 		}
 		expect(rendered()).toBe(101);
 		expect(page.queryByRole("button", { name: /^Show more/ })).toBeNull();
+		// The list scrolls with the search fields in the surrounding panel, so it
+		// never introduces a second scrollbar of its own.
 		const list = requireDefined(
 			page.container.querySelector<HTMLDivElement>(".item-list"),
 		);
-		list.scrollTop = 100;
+		expect(getComputedStyle(list).overflowY).toBe("visible");
 		await fireEvent.input(page.getByRole("searchbox"), {
 			target: { value: "Item 000" },
 		});
 		expect(
 			page.getByRole("button", { name: "Preview Item 000 ((O)0)" }),
 		).toBeTruthy();
-		expect(list.scrollTop).toBe(0);
 	} finally {
 		page.unmount();
 	}
