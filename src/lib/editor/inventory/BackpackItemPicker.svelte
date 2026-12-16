@@ -11,7 +11,9 @@
 	import ItemGroupTree from "./ItemGroupTree.svelte";
 
 	interface Props {
-		slot: number;
+		// The empty slot an Add fills, or undefined once Add has filled the last
+		// empty slot; the list stays open and Add then reports that there is no room.
+		slot: number | undefined;
 		inventoryKind?: "backpack" | "chest";
 		entries: readonly CatalogChoice[];
 		onadd: (id: string) => Promise<boolean>;
@@ -19,6 +21,9 @@
 		error?: string;
 		// Present when the surrounding inventory accepts items dragged from this list.
 		drag?: CatalogDrag | undefined;
+		// The chosen grouping branch. The owner may bind it to keep the choice
+		// after this picker closes and reopens.
+		group?: string;
 	}
 	let {
 		slot,
@@ -28,10 +33,10 @@
 		error,
 		drag,
 		inventoryKind = "backpack",
+		group = $bindable(ALL_ITEMS),
 	}: Props = $props();
 	const id = $props.id();
 	let query = $state("");
-	let group = $state(ALL_ITEMS);
 	let selectedId = $state<string>();
 	let saving = $state(false);
 	let searchInput = $state<HTMLInputElement>();
@@ -124,9 +129,13 @@
 		<div>
 			<h2>Add an item</h2>
 			<p>
-				Choose an item for slot {slot + 1}{drag
-					? ", or drag one onto any empty slot"
-					: ""}.
+				{#if slot === undefined}
+					No empty slots left in this {inventoryKind}.
+				{:else}
+					Choose an item for slot {slot + 1}{drag
+						? ", or drag one onto any empty slot"
+						: ""}. Each Add moves on to the next empty slot.
+				{/if}
 			</p>
 		</div>
 
@@ -251,7 +260,9 @@
 						<button
 							type="button"
 							class="study-button study-button--constructive study-button--filled add"
-							aria-label={`Add to slot ${slot + 1}`}
+							aria-label={slot === undefined
+								? `Add ${entry.name}`
+								: `Add to slot ${slot + 1}`}
 							onclick={() => void add()}
 							disabled={saving}
 						>

@@ -77,14 +77,21 @@ it("drops onto the selected slot like Add, and refuses occupied slots", async ()
 			page.getByRole("group", { name: "Wood" }),
 			page.getByRole("button", { name: "Slot 4: Empty" }),
 		);
-		// Dropping onto the selected slot follows the new item, exactly like Add.
+		// Dropping onto the selected slot behaves exactly like Add: the item lands
+		// and the picker stays open on the next empty slot (slot 7).
+		await waitFor(() =>
+			expect(page.getByRole("button", { name: "Slot 4: Wood" })).toBeTruthy(),
+		);
 		await waitFor(() =>
 			expect(
 				page
-					.getByRole("button", { name: "Slot 4: Wood" })
+					.getByRole("button", { name: "Slot 7: Empty" })
 					.getAttribute("aria-pressed"),
 			).toBe("true"),
 		);
+		expect(
+			page.getByRole("region", { name: "Add backpack item" }),
+		).toBeTruthy();
 	} finally {
 		page.unmount();
 	}
