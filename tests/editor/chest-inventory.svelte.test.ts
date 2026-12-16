@@ -181,7 +181,9 @@ describe("placed chest inventory controls", () => {
 		try {
 			await fireEvent.input(
 				page.getByRole("searchbox", { name: "Find a chest" }),
-				{ target: { value: "Town" } },
+				{
+					target: { value: "Town" },
+				},
 			);
 			expect(
 				page.getByRole("region", { name: "Chest inventory" }).textContent,
@@ -194,7 +196,9 @@ describe("placed chest inventory controls", () => {
 			);
 			await fireEvent.input(
 				page.getByRole("searchbox", { name: "Search items" }),
-				{ target: { value: "Parsnip" } },
+				{
+					target: { value: "Parsnip" },
+				},
 			);
 			await fireEvent.click(
 				page.getByRole("button", {
@@ -205,13 +209,16 @@ describe("placed chest inventory controls", () => {
 				page.getByRole("button", { name: "Add to slot 70" }),
 			);
 			// The game stores a compact list: adding through a virtual empty slot
-			// returns the new identity after it settles into the first real position.
+			// settles the item into the first real position. The picker stays open
+			// on the next empty slot after it; choose the new item to edit it.
 			await waitFor(() =>
 				expect(
-					page
-						.getByRole("button", { name: "Chest slot 1: Parsnip" })
-						.getAttribute("aria-pressed"),
-				).toBe("true"),
+					page.getByRole("button", { name: "Chest slot 1: Parsnip" }),
+				).toBeTruthy(),
+			);
+			expect(page.getByRole("region", { name: "Add chest item" })).toBeTruthy();
+			await fireEvent.click(
+				page.getByRole("button", { name: "Chest slot 1: Parsnip" }),
 			);
 			await fireEvent.click(page.getByRole("button", { name: "Remove item" }));
 			await waitFor(() =>
@@ -231,7 +238,9 @@ describe("placed chest inventory controls", () => {
 			);
 			await fireEvent.input(
 				page.getByRole("searchbox", { name: "Find a chest" }),
-				{ target: { value: "not a location" } },
+				{
+					target: { value: "not a location" },
+				},
 			);
 			expect(
 				page.getByRole("region", { name: "Chest inventory" }).textContent,

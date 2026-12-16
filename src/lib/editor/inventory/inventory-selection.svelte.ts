@@ -184,6 +184,17 @@ export function createInventorySelection(input: SelectionInput) {
 			selectedEntity = entityId;
 			return true;
 		},
+		// After the picker fills a slot it moves on to the next empty one, so repeated
+		// Adds fill consecutive slots. That is a new selection lineage, as if the user
+		// had clicked the slot, but it skips onChoose: the picker stays open where it
+		// was, scrolled to the same place, with its warning or error left intact.
+		advance(entityId: string, version: number) {
+			if (version !== selectionVersion) return false;
+			selectionVersion++;
+			selectedEntity = entityId;
+			selectionFamily = [entityId];
+			return true;
+		},
 		// Movement keeps instance identity and preserves earlier replacement lineage.
 		followMove(entityId: string, version: number) {
 			if (version !== selectionVersion) return false;

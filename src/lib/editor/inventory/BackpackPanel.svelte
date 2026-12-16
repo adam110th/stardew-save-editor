@@ -20,7 +20,9 @@
 		type InventorySlot,
 		isEquipmentSlot as isEquipment,
 	} from "./inventory-slot.ts";
+	import type { InventorySlotView, InventoryView } from "./inventory-views.ts";
 	import { catalogChoices } from "./item-catalog.ts";
+	import { ALL_ITEMS } from "./item-groups.ts";
 
 	let { model }: { model: EditorModel } = $props();
 	const view = useAtomValue(() => model.atomBindings.view);
@@ -80,8 +82,27 @@
 			if (inspector) inspector.scrollTop = 0;
 			drag.clearHighlight();
 			operationError = "";
+			// Choosing any slot ends a run of Adds that filled the last empty one,
+			// and releases the picker from a pending Add (the user has moved on).
+			filledOwnerId = undefined;
+			pickerHoldSlot = undefined;
+			pickerHoldKind = undefined;
 		},
 	});
+	// The picker's item grouping lives here, not in the picker, so it survives the
+	// picker closing and reopening (for example after inspecting a filled slot).
+	let pickerGroup = $state(ALL_ITEMS);
+	// Set when Add filled the last empty slot of this owner. The picker stays open
+	// on the filled slot so its list is not lost, and further Adds warn instead.
+	let filledOwnerId = $state<string>();
+	// The slot a picker Add is filling, while that Add is pending. When the item
+	// lands, the chosen empty slot stops being empty before selection can move on;
+	// holding the picker open across that moment keeps the same picker mounted,
+	// so its search, preview, scroll position and focus all survive the Add.
+	let pickerHoldSlot = $state<number>();
+	// The kind of inventory being filled, held for the same reason: mid-Add the
+	// selection can briefly resolve to no owner at all.
+	let pickerHoldKind = $state<"chest" | "backpack">();
 	const drag = createInventoryDrag({
 		token: dragToken,
 		owners: () => owners,
@@ -115,7 +136,29 @@
 	const chest = $derived(selection.chest);
 	const selectedOwner = $derived(selection.selectedOwner);
 	const selected = $derived(selection.selected);
-	const browsing = $derived(selected?.empty && !isEquipment(selected));
+	// The picker is open on an empty numbered slot, or on the slot that Add just
+	// filled when that left no empty slot to move on to.
+	const pickerFull = $derived(
+		selected !== undefined &&
+			!selected.empty &&
+			!isEquipment(selected) &&
+			filledOwnerId !== undefined &&
+			filledOwnerId === selectedOwner?.ownerId,
+	);
+	const browsing = $derived(
+		pickerHoldSlot !== undefined ||
+			(selected !== undefined &&
+				!isEquipment(selected) &&
+				(selected.empty || pickerFull)),
+	);
+	// The slot the picker's Add will fill: the held slot during an Add, otherwise
+	// the selected empty slot, or none once the inventory is full.
+	const pickerSlot = $derived(
+		pickerHoldSlot ??
+			(selected !== undefined && !isEquipment(selected) && selected.empty
+				? selected.slot
+				: undefined),
+	);
 	type SlotChange = { kind: "add"; catalogId: string } | { kind: "remove" };
 	// Keep clothing and footwear together before accessories in the grid.
 	const equipmentOrder = [
@@ -176,7 +219,8 @@
 		}
 	}
 	// Add or remove in one slot. The target defaults to the selected slot (the
-	// picker's Add button and the editor's Remove); a drop names its own slot.
+	// editor's Remove); a drop onto another slot names its own. The picker's Add
+	// button uses addFromPicker instead, which also moves on to the next slot.
 	async function changeSlot(change: SlotChange, slot = selected) {
 		const owner =
 			slot === selected ? selectedOwner : slot && selection.ownerOf(slot);
@@ -228,10 +272,85 @@
 		if (adding) return;
 		adding = true;
 		try {
-			await changeSlot({ kind: "add", catalogId }, item);
+			// A drop onto the slot the picker is filling counts as pressing Add, so
+			// it moves on to the next empty slot too. Drops elsewhere leave the
+			// selection where it was.
+			if (item.entityId === selected?.entityId) await addFromPicker(catalogId);
+			else await changeSlot({ kind: "add", catalogId }, item);
 		} finally {
 			adding = false;
 		}
+	}
+	function fullMessage(owner: { kind?: "chest" | undefined } | undefined) {
+		const place = owner?.kind === "chest" ? "chest" : "backpack";
+		return `This ${place} has no empty slots left. Remove or move an item to add more.`;
+	}
+	// The picker's Add button. Unlike other slot changes it keeps the picker open:
+	// after filling the selected slot, selection moves to the next empty slot of
+	// the same inventory so the next Add lands there.
+	async function addFromPicker(catalogId: string) {
+		const owner = selectedOwner;
+		const target = selected;
+		if (!owner || !target || isEquipment(target)) return false;
+		// The picker is still showing after the last empty slot was filled.
+		if (!target.empty) {
+			operationError = fullMessage(owner);
+			return false;
+		}
+		operationError = "";
+		pickerHoldSlot = target.slot;
+		pickerHoldKind = owner.kind === "chest" ? "chest" : "backpack";
+		try {
+			return await addAndAdvance(catalogId, owner, target);
+		} finally {
+			// Selection has moved on (or the Add failed) by now, so the picker no
+			// longer needs holding. A slot the user chose meanwhile already cleared it.
+			pickerHoldSlot = undefined;
+			pickerHoldKind = undefined;
+		}
+	}
+	async function addAndAdvance(
+		catalogId: string,
+		owner: InventoryView,
+		target: InventorySlotView,
+	) {
+		const ownerId = owner.ownerId;
+		const version = selection.version;
+		const result = await model.commands.changeInventorySlot({
+			type: "backpack-add",
+			ownerId,
+			entityId: target.entityId,
+			catalogId,
+		});
+		if (!result) return false;
+		if (Result.isFailure(result)) {
+			if (selection.isCurrent(version)) operationError = result.failure.message;
+			return false;
+		}
+		// A slot the user chose while the add was pending wins over moving on.
+		if (!selection.isCurrent(version)) return true;
+		// Let the inventory view take in the new item before looking for space.
+		await tick();
+		const updated = owners.find((entry) => entry.ownerId === ownerId);
+		// Chests store a compact list, so the item may have settled in an earlier
+		// slot than the one chosen. Continue after where it actually landed.
+		const landed =
+			updated?.slots.find((slot) => slot.entityId === result.success.entityId)
+				?.slot ?? target.slot;
+		const empties = updated?.slots.filter((slot) => slot.empty) ?? [];
+		// Prefer the next empty slot after the new item, then wrap to the start.
+		const next = empties.find((slot) => slot.slot > landed) ?? empties[0];
+		if (next) {
+			selection.advance(next.entityId, version);
+			return true;
+		}
+		// No space remains. Select the filled slot (keeping Undo lineage) but leave
+		// the picker open on it, and say why another Add cannot go anywhere.
+		if (selection.followReplacement(result.success.entityId, version)) {
+			filledOwnerId = ownerId;
+			operationError = fullMessage(updated ?? owner);
+		}
+		return true;
 	}
 	async function removeSelected() {
 		if (removing) return;
@@ -469,7 +588,21 @@
 				tabindex="-1"
 			>
 				<div class="inspector-heading">Selected slot</div>
-				{#if selectedOwner && selected && !selected.empty}
+				<!-- The picker comes first so one picker instance stays mounted while Add
+				     moves the selection from slot to slot, keeping its search, grouping,
+				     preview and scroll position. -->
+				{#if browsing}
+					<BackpackItemPicker
+						slot={pickerSlot}
+						inventoryKind={pickerHoldKind ??
+							(selectedOwner?.kind === "chest" ? "chest" : "backpack")}
+						entries={catalogChoices}
+						error={operationError}
+						drag={catalogDrag}
+						bind:group={pickerGroup}
+						onadd={addFromPicker}
+					/>
+				{:else if selectedOwner && selected && !selected.empty}
 					{#key JSON.stringify([selectedOwner?.ownerId, selected.entityId])}
 						<BackpackItemEditor
 							{model}
@@ -499,17 +632,6 @@
 								: "Drag a compatible item here from the backpack."}
 						</p>
 					</section>
-				{:else if selected?.empty}
-					<BackpackItemPicker
-						slot={selected.slot}
-						inventoryKind={selectedOwner?.kind === "chest"
-							? "chest"
-							: "backpack"}
-						entries={catalogChoices}
-						error={operationError}
-						drag={catalogDrag}
-						onadd={(id) => changeSlot({ kind: "add", catalogId: id })}
-					/>
 				{:else}
 					<p role="status">
 						The selected item is no longer available. Select another slot.

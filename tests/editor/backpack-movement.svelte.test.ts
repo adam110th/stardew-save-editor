@@ -269,18 +269,18 @@ describe("inventory drag and equipment controls", () => {
 			);
 			await fireEvent.input(
 				page.getByRole("searchbox", { name: "Search items" }),
-				{ target: { value: "(O)388" } },
+				{
+					target: { value: "(O)388" },
+				},
 			);
 			await fireEvent.click(
 				page.getByRole("button", { name: "Add to slot 4" }),
 			);
+			// Add moves the picker on to the next empty slot; choose the new item.
 			await waitFor(() =>
-				expect(
-					page
-						.getByRole("button", { name: "Slot 4: Wood" })
-						.getAttribute("aria-pressed"),
-				).toBe("true"),
+				expect(page.getByRole("button", { name: "Slot 4: Wood" })).toBeTruthy(),
 			);
+			await fireEvent.click(page.getByRole("button", { name: "Slot 4: Wood" }));
 			await drag(
 				page.getByRole("button", { name: "Slot 4: Wood" }),
 				page.getByRole("button", { name: "Slot 7: Empty" }),
@@ -292,18 +292,21 @@ describe("inventory drag and equipment controls", () => {
 						.getAttribute("aria-pressed"),
 				).toBe("true"),
 			);
-			await opened.model.commands.undo();
+			// Undoing the move returns the selected Wood to slot 4.
 			await opened.model.commands.undo();
 			await waitFor(() =>
 				expect(
-					page.getByRole("region", { name: "Add backpack item" }),
+					page
+						.getByRole("button", { name: "Slot 4: Wood" })
+						.getAttribute("aria-pressed"),
+				).toBe("true"),
+			);
+			await opened.model.commands.undo();
+			await waitFor(() =>
+				expect(
+					page.getByRole("button", { name: "Slot 4: Empty" }),
 				).toBeTruthy(),
 			);
-			expect(
-				page
-					.getByRole("button", { name: "Slot 4: Empty" })
-					.getAttribute("aria-pressed"),
-			).toBe("true");
 			expect((await opened.model.snapshot()).document).toEqual(before);
 		} finally {
 			page.unmount();

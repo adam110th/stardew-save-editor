@@ -11,7 +11,9 @@
 	import ItemGroupTree from "./ItemGroupTree.svelte";
 
 	interface Props {
-		slot: number;
+		// The empty slot an Add fills, or undefined once Add has filled the last
+		// empty slot; the list stays open and Add then reports that there is no room.
+		slot: number | undefined;
 		inventoryKind?: "backpack" | "chest";
 		entries: readonly CatalogChoice[];
 		onadd: (id: string) => Promise<boolean>;
@@ -19,6 +21,9 @@
 		error?: string;
 		// Present when the surrounding inventory accepts items dragged from this list.
 		drag?: CatalogDrag | undefined;
+		// The chosen grouping branch. The owner may bind it to keep the choice
+		// after this picker closes and reopens.
+		group?: string;
 	}
 	let {
 		slot,
@@ -28,17 +33,18 @@
 		error,
 		drag,
 		inventoryKind = "backpack",
+		group = $bindable(ALL_ITEMS),
 	}: Props = $props();
 	const id = $props.id();
 	let query = $state("");
-	let group = $state(ALL_ITEMS);
 	let selectedId = $state<string>();
 	let saving = $state(false);
 	let searchInput = $state<HTMLInputElement>();
-	let itemList = $state<HTMLDivElement>();
 	let sentinel = $state<HTMLDivElement>();
-	// The whole result set lives in one scrolling list. Rows are rendered in
-	// batches as the list scrolls, so two thousand matches never mount at once.
+	// The whole result set lives in one list that scrolls with the search fields
+	// in the surrounding panel, so there is never a second scrollbar inside it.
+	// Rows are rendered in batches as the panel scrolls, so two thousand matches
+	// never mount at once.
 	const batchSize = 60;
 	let limit = $state(batchSize);
 
@@ -71,26 +77,27 @@
 			searchInput.focus({ preventScroll: true });
 	});
 	$effect(() => {
-		// A fresh search or group starts at the top with its first item visible,
-		// rather than inheriting the previous result set's scroll position.
+		// A fresh search or group renders only its first batch again. The search
+		// fields sit above the list in the same scrolling panel, so they are
+		// already in view while the user changes them.
 		void query;
 		void group;
 		limit = batchSize;
-		if (itemList) itemList.scrollTop = 0;
 	});
 	$effect(() => {
 		// Reveal the next batch when the end of the rendered rows scrolls into view.
+		// The implicit (viewport) root is clipped by every scrolling ancestor, so
+		// this works whether the inspector panel or the whole page is scrolling.
 		// Re-observe after each batch: a sentinel that is still in view after rows
 		// were added reports again on observe, so a tall list keeps filling.
 		void limit;
-		if (!sentinel || !itemList || typeof IntersectionObserver === "undefined")
-			return;
+		if (!sentinel || typeof IntersectionObserver === "undefined") return;
 		const observer = new IntersectionObserver(
 			(records) => {
 				if (records.some((record) => record.isIntersecting))
 					limit = Math.min(limit + batchSize, results.length);
 			},
-			{ root: itemList, rootMargin: "200px" },
+			{ rootMargin: "200px" },
 		);
 		observer.observe(sentinel);
 		return () => observer.disconnect();
@@ -122,9 +129,13 @@
 		<div>
 			<h2>Add an item</h2>
 			<p>
-				Choose an item for slot {slot + 1}{drag
-					? ", or drag one onto any empty slot"
-					: ""}.
+				{#if slot === undefined}
+					No empty slots left in this {inventoryKind}.
+				{:else}
+					Choose an item for slot {slot + 1}{drag
+						? ", or drag one onto any empty slot"
+						: ""}. Each Add moves on to the next empty slot.
+				{/if}
 			</p>
 		</div>
 
@@ -185,7 +196,6 @@
 	{#if results.length}
 		<div
 			class="item-list"
-			bind:this={itemList}
 			aria-describedby={`${id}-results`}
 		>
 			{#each visible as entry (entry.id)}
@@ -250,7 +260,9 @@
 						<button
 							type="button"
 							class="study-button study-button--constructive study-button--filled add"
-							aria-label={`Add to slot ${slot + 1}`}
+							aria-label={slot === undefined
+								? `Add ${entry.name}`
+								: `Add to slot ${slot + 1}`}
 							onclick={() => void add()}
 							disabled={saving}
 						>
@@ -356,15 +368,8 @@
 		grid-template-columns: minmax(0, 1fr);
 		align-content: start;
 		gap: 6px;
-		/* One scrolling panel holds every match; the inspector keeps its filters. */
-		height: min(62vh, 640px);
-		min-height: 280px;
-		overflow-y: auto;
-		overscroll-behavior: contain;
-		scrollbar-color: #b98b52 #f7d7a4;
-		scrollbar-gutter: stable;
-		padding: 3px;
-		margin: -3px;
+		/* The list grows to its full height and scrolls with the search fields in
+		   the surrounding inspector panel, rather than in a scroller of its own. */
 	}
 	.item {
 		display: grid;
@@ -466,24 +471,6 @@
 		font-size: 18px;
 		color: #694621;
 		line-height: 1.4;
-	}
-	/* Keep row widths stable on platforms with traditional scrollbars, including
-       engines predating scrollbar-gutter. Colours cover older WebKit as well. */
-	@supports not (scrollbar-gutter: stable) {
-		.item-list {
-			overflow-y: scroll;
-		}
-	}
-	.item-list::-webkit-scrollbar {
-		width: 12px;
-	}
-	.item-list::-webkit-scrollbar-track {
-		background: #f7d7a4;
-	}
-	.item-list::-webkit-scrollbar-thumb {
-		background: #b98b52;
-		border: 3px solid #f7d7a4;
-		border-radius: 6px;
 	}
 	@container (min-width: 700px) {
 		.filters {

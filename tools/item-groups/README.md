@@ -10,7 +10,7 @@ original branch layout it started from.
 
 On the `Item review` sheet, type the branch you want in the blue columns K–N (Parent Group, Type, SubType1, SubType2).
 Columns D–G are used for any row you leave blank. Column H lists extra branches, separated by `;`. Typing
-`Exclude this from item list` in column K hides that item from the list.
+anything starting with `Exclude` (e.g. `Exclude this from item list`) in column K hides that item from the list.
 
 ```sh
 pip install openpyxl
