@@ -8,7 +8,11 @@ from openpyxl.worksheet.datavalidation import DataValidation
 proposals_path, source_xlsx, out_xlsx = sys.argv[1:4]
 props = json.load(open(proposals_path, encoding="utf8"))
 src = openpyxl.load_workbook(source_xlsx)
-orig_rows = [r for r in src.active.iter_rows(values_only=True)][1:]
+# The original hierarchy now lives only inside the review workbook, on its
+# "Your hierarchy" sheet. Read that sheet when present, so an existing review
+# can seed a new one; a standalone hierarchy workbook uses its first sheet.
+src_sheet = src["Your hierarchy"] if "Your hierarchy" in src.sheetnames else src.active
+orig_rows = [r for r in src_sheet.iter_rows(values_only=True)][1:]
 orig_paths = {tuple(c for c in r[:4] if c) for r in orig_rows if r[0]}
 
 wb = openpyxl.Workbook()
@@ -104,7 +108,7 @@ for path in sorted(counts):
 
 # --- Sheet 4: the user's original hierarchy, unchanged, for reference.
 ws = wb.create_sheet("Your hierarchy")
-for r in src.active.iter_rows(values_only=True): ws.append(list(r))
+for r in src_sheet.iter_rows(values_only=True): ws.append(list(r))
 for i, w in enumerate([18, 26, 22, 34, 60], 1):
     ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = w
     ws.cell(row=1, column=i).font, ws.cell(row=1, column=i).fill = bold, head_fill
