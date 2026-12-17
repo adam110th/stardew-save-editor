@@ -3,8 +3,8 @@
 These scripts build the "Item grouping" tree in the Add item list
 (`src/lib/editor/inventory/item-groups.json`).
 
-The reviewed spreadsheet `stardew-hierarchy-review.xlsx` (repo root) is the source of truth. `stardew-hierarchy.xlsx` is the
-original branch layout it started from.
+The reviewed spreadsheet `stardew-hierarchy-review.xlsx` (repo root) is the source of truth. Its `Your hierarchy` sheet keeps
+the original branch layout the review started from.
 
 ## Rebuilding after editing the review
 
@@ -26,7 +26,8 @@ Items with no branch, such as those added in a game update, appear under **Other
 
 ```sh
 python tools/item-groups/classify.py . proposals.json
-python tools/item-groups/make_review.py proposals.json stardew-hierarchy.xlsx stardew-hierarchy-review.xlsx
+python tools/item-groups/make_review.py proposals.json stardew-hierarchy-review.xlsx new-review.xlsx
 ```
 
-This overwrites the review workbook and its corrections, so only use it to start a new review.
+The new workbook starts without corrections, so only use it to start a new review. It takes the original layout from the
+existing review's `Your hierarchy` sheet.

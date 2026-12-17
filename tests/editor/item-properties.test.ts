@@ -590,6 +590,8 @@ it("keeps unknown namespaced item classes opaque", () => {
 it("gives each new ring its own legacy uniqueID", () => {
 	const glow = requireRecord(item("Glow Ring"));
 	expect(glow["$type"]).toBe("StardewValley.Objects.Ring");
+	// Object data says category 0; a saved ring is always the ring category.
+	expect(glow["category"]).toBe(-96);
 	expect(glow["uniqueID"]).toMatch(/^\d+$/);
 	// Two rings of one kind can still draw the same random ID, so sample a few
 	// and require that they are not all identical.

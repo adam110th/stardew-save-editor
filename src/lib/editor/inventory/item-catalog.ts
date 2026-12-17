@@ -304,6 +304,10 @@ function construct(
 	// rather than one fixed number per kind. Newer games skip the element.
 	if (data._type === "Object" && data.type === "Ring") {
 		item.$type = savedTypeId("Ring");
+		// Object data lists rings under category 0, but the game's Ring
+		// constructor sets -96 and rings saved by the game carry it, so a new
+		// ring matches what the game itself would have written.
+		item.category = -96;
 		// Any non-negative Int32 is valid; the game only adds it to a player ID.
 		if (fresh) item.uniqueID = String(Math.floor(Math.random() * 2 ** 31));
 	}
