@@ -1,6 +1,10 @@
 import { Schema } from "effect";
 
-import { FurnitureType, type ItemInformation } from "$types/items";
+import {
+	FurnitureType,
+	type ItemInformation,
+	MeleeWeaponType,
+} from "$types/items";
 
 import {
 	type T_StardewValley_Object,
@@ -283,6 +287,18 @@ function construct(
 	// explicit fields from metadata instead of depending on proxy construction.
 	if (data._type === "Weapon") {
 		Object.assign(item, {
+			// The swing animation is chosen by the saved type, so it must be written.
+			// A missing element loads as 0, the stabbing-sword type. The game has no
+			// animation for that type, so a farmer who swings it freezes in place.
+			// Weapon data still lists many swords as 0 (Dragontooth Cutlass,
+			// Tempered Broadsword, Scythe), but the game turns those into slashing
+			// swords (3) when it creates them. Saves made by the game show 3 for
+			// these swords, so a new sword matches that. The other types are saved
+			// exactly as the data lists them.
+			type:
+				data.type === MeleeWeaponType.StabbingSword
+					? MeleeWeaponType.SlashingSword
+					: data.type,
 			minDamage: data.minDamage,
 			maxDamage: data.maxDamage,
 			speed: data.speed,
