@@ -234,6 +234,8 @@ export enum MeleeWeaponType {
 	Dagger = 1,
 	ClubOrHammer = 2,
 	SlashingSword = 3,
+	// Weapon data also files slingshots under weapons, as type 4.
+	Slingshot = 4,
 }
 
 export type Size = { width: number; height: number };
