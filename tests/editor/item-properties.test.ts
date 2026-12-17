@@ -606,3 +606,18 @@ it("gives each new ring its own legacy uniqueID", () => {
 	const preview = catalogEntries.find((entry) => entry.id === "Glow Ring");
 	expect(requireRecord(preview?.raw)["uniqueID"]).toBeUndefined();
 });
+
+// A weapon saved without <type> loads as type 0, the stabbing sword. The game
+// cannot animate that type, so the farmer freezes on the first swing. The
+// game turns data type 0 into 3 (slashing sword) when it creates the weapon,
+// and saves made by the game show the converted value.
+it("saves each new weapon with the type the game itself would save", () => {
+	// Weapon data lists both swords as 0. The game saves both as slashing (3).
+	expect(requireRecord(item("Dragontooth Cutlass"))["type"]).toBe(3);
+	expect(requireRecord(item("Tempered Broadsword"))["type"]).toBe(3);
+	// Weapons already listed as slashing swords are left unchanged.
+	expect(requireRecord(item("Rusty Sword"))["type"]).toBe(3);
+	// Daggers (1) and clubs (2) are saved exactly as the data lists them.
+	expect(requireRecord(item("Carving Knife"))["type"]).toBe(1);
+	expect(requireRecord(item("Galaxy Hammer"))["type"]).toBe(2);
+});
