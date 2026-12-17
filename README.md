@@ -76,7 +76,12 @@ You need a USB drive formatted as FAT32 or exFAT.
    encrypted result.
 6. **Copy it back to the console.** Put the encrypted `SAVEDATA00` and
    `SAVEDATA00.bin` on the USB drive in the same `PS4/SAVEDATA/<account ID>/CUSA26625/`
-   folder they came from, replacing the old ones, then:
+   folder they came from, replacing the old ones. Check the folder name first:
+   the encrypted ZIP from GarlicSaves has its own `PS4/SAVEDATA/<folder>/CUSA26625/`
+   folders, and `<folder>` may be your account ID with its bytes reversed (for
+   example `99fa19004f28c221` instead of `21c2284f0019fa99`). Use the folder
+   name from your step 1 backup, not the one in the ZIP. If the name is wrong,
+   the console won't show the save on the USB drive. Then:
    - **PS5:** Settings → Saved Data and Game/App Settings → Saved Data (PS4) →
      Copy or Delete from USB Drive → select the save → **Copy**.
    - **PS4:** Settings → Application Saved Data Management → Saved Data on USB
