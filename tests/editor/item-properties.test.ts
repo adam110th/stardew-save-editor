@@ -621,3 +621,11 @@ it("saves each new weapon with the type the game itself would save", () => {
 	expect(requireRecord(item("Carving Knife"))["type"]).toBe(1);
 	expect(requireRecord(item("Galaxy Hammer"))["type"]).toBe(2);
 });
+
+// Slingshots are saved as their own class, so the editor must not build any of
+// them as a melee weapon. The Galaxy Slingshot was once missed by a key list.
+it("never builds a slingshot as a melee weapon", () => {
+	for (const name of ["Slingshot", "Master Slingshot", "Galaxy Slingshot"]) {
+		expect(createCatalogItem(name)).toBeUndefined();
+	}
+});
