@@ -224,7 +224,7 @@ it("switches placement previews with one active catalog choice", async () => {
 		expect(panel.queryByRole("button", { name: "Rotate" })).toBeNull();
 		expect(panel.getByText("Place flooring")).toBeTruthy();
 		await fireEvent.click(
-			panel.getByRole("button", { name: /Oak · Plant tree seed/ }),
+			panel.getByRole("button", { name: /Acorn · Plant tree seed/ }),
 		);
 		expect(panel.queryByText("Place flooring")).toBeNull();
 		expect(panel.getByText("0 to place.")).toBeTruthy();

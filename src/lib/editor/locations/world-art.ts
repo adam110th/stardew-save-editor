@@ -230,16 +230,39 @@ export function bushFrames(size: number | undefined): readonly WorldFrame[] {
 	}
 }
 
-export const springGrassFrames: readonly WorldFrame[] = [
-	{
-		url: asset("assets/farm-maps/grass.png"),
-		sourceX: 0,
-		sourceY: 0,
-		width: 15,
-		height: 20,
-		offsetX: 0,
-		offsetY: -0.25,
-	},
+const springGrassFrame: WorldFrame = {
+	url: asset("assets/farm-maps/grass.png"),
+	sourceX: 0,
+	sourceY: 0,
+	width: 15,
+	height: 20,
+	offsetX: 0,
+	offsetY: -0.25,
+};
+export const springGrassFrames: readonly WorldFrame[] = [springGrassFrame];
+
+/**
+ * A tea bush's spring frame. The game picks one of three 16 px columns from
+ * the bush's age in days: a sapling below 10, half-grown below 20, then grown.
+ */
+export function teaBushFrames(age: number): readonly WorldFrame[] {
+	return [
+		{
+			url: asset("assets/farm-maps/bushes.png"),
+			sourceX: Math.min(2, Math.max(0, Math.floor(age / 10))) * 16,
+			sourceY: 256,
+			width: 16,
+			height: 32,
+			offsetX: 0,
+			offsetY: -1,
+		},
+	];
+}
+
+// Blue Grass (grass type 7) starts at the game's 160 px offset on the same
+// sheet, with the same 20 px seasonal rows. Spring is the first row.
+export const blueGrassFrames: readonly WorldFrame[] = [
+	{ ...springGrassFrame, sourceY: 160 },
 ];
 
 const fenceSheets = new Map([

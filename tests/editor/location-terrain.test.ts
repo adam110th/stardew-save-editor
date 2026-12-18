@@ -109,3 +109,146 @@ it("uses vanilla clump art only where the saved texture and footprint match", ()
 		terrain.slice(2).every((marker) => marker.clumpSprite === undefined),
 	).toBe(true);
 });
+
+it("names each tree, crop, bush and giant crop for the tile details", () => {
+	const terrain = readFarmTerrain({
+		$type: "StardewValley.Farm",
+		terrainFeatures: [
+			{
+				key: { X: 1, Y: 1 },
+				value: {
+					$type: "StardewValley.TerrainFeatures.Tree",
+					treeType: "3",
+					growthStage: 0,
+				},
+			},
+			{
+				key: { X: 2, Y: 1 },
+				value: {
+					$type: "StardewValley.TerrainFeatures.Tree",
+					treeType: "8",
+					growthStage: 5,
+					tapped: true,
+				},
+			},
+			{
+				key: { X: 3, Y: 1 },
+				value: {
+					$type: "StardewValley.TerrainFeatures.Tree",
+					treeType: "7",
+					growthStage: 5,
+					stump: true,
+				},
+			},
+			{
+				key: { X: 4, Y: 1 },
+				value: {
+					$type: "StardewValley.TerrainFeatures.FruitTree",
+					treeId: "628",
+					growthStage: 2,
+				},
+			},
+			{
+				key: { X: 5, Y: 1 },
+				value: {
+					$type: "StardewValley.TerrainFeatures.HoeDirt",
+					crop: {
+						seedIndex: "472",
+						indexOfHarvest: "24",
+						phaseDays: [1, 1, 1, 1, 99999],
+						currentPhase: 4,
+					},
+				},
+			},
+			{
+				key: { X: 6, Y: 1 },
+				value: {
+					$type: "StardewValley.TerrainFeatures.HoeDirt",
+					crop: {
+						indexOfHarvest: "(O)Carrot",
+						phaseDays: [1, 1, 1, 99999],
+						currentPhase: 1,
+					},
+				},
+			},
+			{
+				key: { X: 7, Y: 1 },
+				value: {
+					$type: "StardewValley.TerrainFeatures.HoeDirt",
+					crop: { seedIndex: "495", indexOfHarvest: "16", dead: true },
+				},
+			},
+			{
+				key: { X: 8, Y: 1 },
+				value: { $type: "StardewValley.TerrainFeatures.Bush", size: 3 },
+			},
+			{
+				key: { X: 9, Y: 1 },
+				value: { $type: "StardewValley.TerrainFeatures.Grass", grassType: 7 },
+			},
+		],
+		resourceClumps: [
+			{
+				$type: "StardewValley.TerrainFeatures.GiantCrop",
+				id: "Cauliflower",
+				tile: { X: 10, Y: 1 },
+				width: 3,
+				height: 3,
+			},
+		],
+	});
+	expect(terrain.map(({ description }) => description)).toEqual([
+		"Pine tree · seed",
+		"Mahogany tree · tapped",
+		"Mushroom stump",
+		"Cherry tree · sapling",
+		"Parsnip · ready to harvest",
+		"Carrot · growing",
+		"Spring Seeds · dead",
+		"Tea bush",
+		"Blue grass",
+		"Giant Cauliflower",
+	]);
+	// Generic labels stay for the Move summary's per-kind counts.
+	expect(terrain[0]?.label).toBe("Wild tree");
+});
+
+it("draws a planted crop with its own item icon", () => {
+	const [parsnip, carrot, unknown] = readFarmTerrain({
+		$type: "StardewValley.Farm",
+		terrainFeatures: [
+			{
+				key: { X: 1, Y: 1 },
+				value: {
+					$type: "StardewValley.TerrainFeatures.HoeDirt",
+					crop: { indexOfHarvest: "24" },
+				},
+			},
+			{
+				key: { X: 2, Y: 1 },
+				value: {
+					$type: "StardewValley.TerrainFeatures.HoeDirt",
+					crop: { indexOfHarvest: "Carrot" },
+				},
+			},
+			{
+				key: { X: 3, Y: 1 },
+				value: {
+					$type: "StardewValley.TerrainFeatures.HoeDirt",
+					crop: { indexOfHarvest: "ModdedThing" },
+				},
+			},
+		],
+	});
+	// Parsnip is cell 24 of the 24-column springobjects sheet: row 1, column 0.
+	expect(parsnip?.cropIcon).toMatchObject({
+		sourceX: 0,
+		sourceY: 16,
+		sheetWidth: 384,
+	});
+	expect(parsnip?.cropIcon?.url).toMatch(/springobjects\.png$/);
+	expect(carrot?.cropIcon?.url).toMatch(/Objects_2\.png$/);
+	// An unknown crop keeps the generic leaf.
+	expect(unknown?.cropIcon).toBeUndefined();
+	expect(unknown?.description).toBe("Unknown crop");
+});
