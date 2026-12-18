@@ -454,11 +454,21 @@
 				class="terrain-marker"
 				data-terrain={marker.kind}
 				class:planted={marker.planted === true}
+				class:crop-icon={marker.cropIcon !== undefined}
 				class:hidden-soil={marker.hiddenSoil === true}
 				class:watered-soil={marker.soil?.moisture === 1}
 				class:swatch={swatch !== undefined}
 				style:--floor-position={swatch
 					? `${-swatch.x}px ${-swatch.y}px`
+					: undefined}
+				style:--crop-image={marker.cropIcon
+					? `url("${marker.cropIcon.url}")`
+					: undefined}
+				style:--crop-position={marker.cropIcon
+					? `${-marker.cropIcon.sourceX * spriteScale}px ${-marker.cropIcon.sourceY * spriteScale}px`
+					: undefined}
+				style:--crop-size={marker.cropIcon
+					? `${marker.cropIcon.sheetWidth * spriteScale}px ${marker.cropIcon.sheetHeight * spriteScale}px`
 					: undefined}
 				style:left={`${marker.x * map.tileSize}px`}
 				style:top={`${marker.y * map.tileSize}px`}
@@ -1036,6 +1046,16 @@
 		inset: 22% 30%;
 		border-radius: 8% 68%;
 		background: #71b942;
+	}
+
+	/* A known crop shows its own item icon, scaled from the 16 px sheet cell
+	   to one map tile, instead of the generic leaf. */
+	.terrain-marker.planted.crop-icon::after {
+		inset: 0;
+		border-radius: 0;
+		background: var(--crop-image) no-repeat var(--crop-position) /
+			var(--crop-size);
+		image-rendering: pixelated;
 	}
 
 	.area-outline,

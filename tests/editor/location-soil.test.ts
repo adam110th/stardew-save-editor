@@ -6,6 +6,7 @@ import { readFarmOccupancy } from "../../src/lib/editor/locations/placement.ts";
 import {
 	farmPlantingSeason,
 	farmSeedsForSeason,
+	groundActionAvailability,
 	planFarmSoilEdit,
 } from "../../src/lib/editor/locations/soil.ts";
 import { readFarmTerrain } from "../../src/lib/editor/locations/terrain.ts";
@@ -750,4 +751,141 @@ it.effect("places clumps only where all four tiles fit and are clear", () =>
 		yield* session.undo;
 		expect((yield* session.snapshot).document).toEqual(before.document);
 	}),
+);
+
+it("greys out Ground actions that no tile in the selection allows", () => {
+	// A mature oak fills the middle of a clear 3 × 3 field.
+	const farm: Parameters<typeof readFarmTerrain>[0] = {
+		$type: "StardewValley.Farm",
+		terrainFeatures: [
+			{
+				key: { X: 1, Y: 1 },
+				value: {
+					$type: "StardewValley.TerrainFeatures.Tree",
+					treeType: "1",
+					growthStage: 5,
+				},
+			},
+		],
+	};
+	const all = new Set([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+	const map = { width: 3, height: 3, diggable: all, placement: all };
+	const availability = (right: number, bottom: number) =>
+		groundActionAvailability(
+			map,
+			readFarmOccupancy(farm),
+			readFarmTerrain(farm),
+			{ left: 0, top: 0, right, bottom },
+			"spring",
+			{ seedId: "", vegetationId: () => "", clumpId: "" },
+		);
+
+	// The corner touches the oak, so no tree may go there, but it can be tilled.
+	const corner = availability(0, 0);
+	expect(corner.get("till")).toBeUndefined();
+	expect(corner.get("place-tree")).toBeDefined();
+	expect(corner.get("plant-fruit-sapling")).toBeDefined();
+	// Nothing is tilled yet, so there is nothing to plant or water.
+	expect(corner.get("plant")).toBe("No tilled soil");
+	expect(corner.get("water")).toBe("No tilled soil");
+
+	// Tilling applies to every clear tile of a larger selection at once.
+	const field = availability(2, 2);
+	expect(field.get("till")).toBeUndefined();
+});
+
+it.effect(
+	"places mid-stage trees, palms, Green Rain trees, Mossy Seeds and tea bushes",
+	() =>
+		Effect.gen(function* () {
+			const document = tinyFixture();
+			// Summer 5 of Year 2 is day 112 + 28 + 4 since the start of Year 1.
+			document.SaveGame.year = 2;
+			document.SaveGame.currentSeason = "summer";
+			document.SaveGame.dayOfMonth = 5;
+			document.SaveGame.locations = [
+				{ $type: "StardewValley.Farm", name: "Farm" },
+			];
+			const session = yield* makeFarmHistory(document);
+			const command = { type: "farm-soil-edit", locationIndex: 0 } as const;
+			// Space every tree three tiles apart so no spacing rule applies.
+			yield* session.execute([
+				{
+					...command,
+					action: "place-young-tree",
+					vegetationId: "6",
+					tiles: [{ x: 1, y: 1 }],
+				},
+				{
+					...command,
+					action: "place-tree",
+					vegetationId: "11",
+					tiles: [{ x: 4, y: 1 }],
+				},
+				{
+					...command,
+					action: "plant-tree-seed",
+					vegetationId: "MossySeed",
+					tiles: [
+						{ x: 7, y: 1 },
+						{ x: 8, y: 1 },
+					],
+				},
+				{
+					...command,
+					action: "place-young-fruit-tree",
+					vegetationId: "633",
+					tiles: [{ x: 1, y: 5 }],
+				},
+				{
+					...command,
+					action: "plant-tea-bush",
+					vegetationId: "10",
+					tiles: [{ x: 5, y: 5 }],
+				},
+			]);
+			const saved = parser.parse(
+				exportDocument((yield* session.snapshot).document),
+			).SaveGame.locations?.[0];
+			if (saved?.$type !== "StardewValley.Farm")
+				throw new Error("Missing farm");
+			expect(saved.terrainFeatures?.map(({ value }) => value)).toMatchObject([
+				// A mid-stage wild tree uses the one-tile bush stage.
+				{
+					$type: "StardewValley.TerrainFeatures.Tree",
+					treeType: "6",
+					growthStage: 3,
+				},
+				{
+					$type: "StardewValley.TerrainFeatures.Tree",
+					treeType: "11",
+					growthStage: 5,
+				},
+				// Mossy Seeds pick a Green Rain tree from the tile position.
+				{
+					$type: "StardewValley.TerrainFeatures.Tree",
+					treeType: "12",
+					growthStage: 0,
+				},
+				{
+					$type: "StardewValley.TerrainFeatures.Tree",
+					treeType: "10",
+					growthStage: 0,
+				},
+				// A stage-2 fruit tree keeps the countdown the game reads as stage 2.
+				{
+					$type: "StardewValley.TerrainFeatures.FruitTree",
+					treeId: "633",
+					growthStage: 2,
+					daysUntilMature: 14,
+				},
+				// The mid-stage tea bush was planted 10 days before today.
+				{
+					$type: "StardewValley.TerrainFeatures.Bush",
+					size: 3,
+					datePlanted: 112 + 28 + 4 - 10,
+					tilePosition: { X: 5, Y: 5 },
+				},
+			]);
+		}),
 );

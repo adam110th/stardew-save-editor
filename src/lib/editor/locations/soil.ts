@@ -37,29 +37,119 @@ export const soilActions = [
 	{ id: "untill", label: "Untill" },
 	{ id: "plant-grass", label: "Plant grass starter" },
 	{ id: "plant-tree-seed", label: "Plant tree seed" },
+	{ id: "place-young-tree", label: "Place mid-stage tree" },
 	{ id: "place-tree", label: "Place mature tree" },
 	{ id: "plant-fruit-sapling", label: "Plant fruit sapling" },
+	{ id: "place-young-fruit-tree", label: "Place mid-stage fruit tree" },
 	{ id: "place-fruit-tree", label: "Place mature fruit tree" },
+	{ id: "plant-tea-bush", label: "Plant tea bush" },
 	{ id: "place-clump", label: "Place large obstacle" },
 ] as const;
 type SoilAction = (typeof soilActions)[number]["id"];
-// Stable wild-tree species with a matching seed. Green Rain seeds can resolve
-// to multiple species, so they need their own policy before joining the palette.
-export const farmWildTrees = [
-	{ id: "1", name: "Oak" },
-	{ id: "2", name: "Maple" },
-	{ id: "3", name: "Pine" },
-	{ id: "7", name: "Mahogany" },
-	{ id: "8", name: "Mushroom" },
-	{ id: "13", name: "Mystic" },
+// Stable wild-tree species with a matching seed. The IDs are Stardew's tree
+// types: 7 is the Mushroom Tree and 8 is Mahogany, matching the mushroom_tree
+// and tree8 sheets that world-art draws for them.
+const seededWildTrees = [
+	{ id: "1", name: "Oak Tree", seed: "Acorn" },
+	{ id: "2", name: "Maple Tree", seed: "Maple Seed" },
+	{ id: "3", name: "Pine Tree", seed: "Pine Cone" },
+	{ id: "7", name: "Mushroom Tree", seed: "Mushroom Tree Seed" },
+	{ id: "8", name: "Mahogany Tree", seed: "Mahogany Seed" },
+	{ id: "13", name: "Mystic Tree", seed: "Mystic Tree Seed" },
 ] as const;
+// A Mossy Seed grows one of the three Green Rain trees. Its palette ID is the
+// seed's own, and wildTreeTypeFor turns it into a tree type per tile.
+const mossySeed = { id: "MossySeed", name: "Mossy Seed" } as const;
+const greenRainTreeTypes = ["10", "11", "12"] as const;
+/** Seeds offered by Plant tree seed, named as the items are in game. */
+export const farmWildTrees = [
+	...seededWildTrees.map(({ id, seed }) => ({ id, name: seed })),
+	mossySeed,
+];
+/**
+ * Species offered by the mid-stage and mature tree actions: every seeded
+ * species, plus the palms and Green Rain trees that have no seed of their own
+ * on the farm. 6 is the desert palm, 9 the Ginger Island palm, and 10-12 the
+ * game's bushy, leafy and fern Green Rain trees.
+ */
+export const farmPlacedWildTrees = [
+	...seededWildTrees.map(({ id, name }) => ({ id, name })),
+	{ id: "6", name: "Palm Tree" },
+	{ id: "9", name: "Island Palm Tree" },
+	{ id: "10", name: "Green Rain Tree (bushy)" },
+	{ id: "11", name: "Green Rain Tree (leafy)" },
+	{ id: "12", name: "Green Rain Tree (fern)" },
+];
+
+/**
+ * Tea bush growth choices. Each ID is the bush's age in days, which the game
+ * reads from datePlanted: a sapling below 10, half-grown below 20, then grown.
+ */
+export const farmTeaBushes = [
+	{ id: "0", name: "Tea Sapling" },
+	{ id: "10", name: "Tea Bush (mid-stage)" },
+	{ id: "20", name: "Tea Bush (mature)" },
+] as const;
+
+/**
+ * Resolve a palette choice to the saved tree type. A Mossy Seed picks one of
+ * the Green Rain trees from the tile position, so a batch gets a mix while the
+ * same edit always writes the same trees. Every other choice is its own type.
+ */
+export function wildTreeTypeFor(id: string, tile: MapTile) {
+	return id === mossySeed.id
+		? (greenRainTreeTypes[(tile.x + tile.y) % greenRainTreeTypes.length] ??
+				greenRainTreeTypes[0])
+		: id;
+}
+
+/**
+ * The growth stage each tree action writes. Wild trees mature at stage 5 and
+ * the middle option uses the one-tile "bush" stage 3. Fruit trees mature at
+ * stage 4 and the middle option uses the sapling stage 2.
+ */
+export function treeActionStage(action: SoilAction) {
+	switch (action) {
+		case "plant-tree-seed":
+		case "plant-fruit-sapling":
+			return 0;
+		case "place-young-fruit-tree":
+			return 2;
+		case "place-young-tree":
+			return 3;
+		case "place-fruit-tree":
+			return 4;
+		case "place-tree":
+			return 5;
+		// The remaining actions do not plant trees.
+		case "till":
+		case "plant":
+		case "water":
+		case "remove-crops":
+		case "untill":
+		case "plant-grass":
+		case "plant-tea-bush":
+		case "place-clump":
+			return undefined;
+	}
+}
+
+/**
+ * Days left before a fruit tree matures at a given stage. The game derives the
+ * stage from this countdown each night: above 21 days is stage 0, above 14 is
+ * stage 1, above 7 is stage 2, above 0 is stage 3, and 0 is mature. Each
+ * value here is the largest countdown that keeps its stage.
+ */
+function fruitTreeDaysUntilMature(stage: number) {
+	return stage >= 4 ? 0 : stage === 2 ? 14 : 28;
+}
 export const farmGrassStarters = [
 	{ id: "1", name: "Grass Starter" },
 	{ id: "7", name: "Blue Grass Starter" },
 ] as const;
 
 // FruitTree saves the sapling item ID as treeId for the vanilla catalog.
-const farmFruitTrees = [
+export const farmFruitTrees = [
 	{ id: "628", name: "Cherry" },
 	{ id: "629", name: "Apricot" },
 	{ id: "630", name: "Orange" },
@@ -71,7 +161,11 @@ const farmFruitTrees = [
 ] as const;
 
 export function isFruitTreeAction(action: SoilAction) {
-	return action === "plant-fruit-sapling" || action === "place-fruit-tree";
+	return (
+		action === "plant-fruit-sapling" ||
+		action === "place-young-fruit-tree" ||
+		action === "place-fruit-tree"
+	);
 }
 
 // These clumps use the standard 2×2 footprint and game constructor health.
@@ -109,9 +203,11 @@ function clumpPlacementProblem(
 
 export function vegetationChoices(action: SoilAction) {
 	if (action === "plant-grass") return farmGrassStarters;
+	if (action === "plant-tea-bush") return farmTeaBushes;
 	if (isFruitTreeAction(action)) return farmFruitTrees;
-	if (action === "plant-tree-seed" || action === "place-tree")
-		return farmWildTrees;
+	if (action === "plant-tree-seed") return farmWildTrees;
+	if (action === "place-young-tree" || action === "place-tree")
+		return farmPlacedWildTrees;
 	return undefined;
 }
 
@@ -328,10 +424,11 @@ function vegetationSpacing(
 		? fruitTreeNeighbors(occupancy)
 		: matureTreeTiles(occupancy);
 	// Bare soil can surround a sapling; its own trunk still needs a free tile.
-	// Only saplings probe neighboring occupancy. Give those probes the same
-	// bounded lookup as the trunk, with bare soil exempted.
+	// Only fruit trees that still have to grow probe neighboring occupancy.
+	// Give those probes the same bounded lookup as the trunk, with bare soil
+	// exempted.
 	const growthAt =
-		action === "plant-fruit-sapling"
+		action === "plant-fruit-sapling" || action === "place-young-fruit-tree"
 			? indexFarmOccupancy(fruitGrowthOccupancy(occupancy), map)
 			: undefined;
 	return { trees, growthAt, saplingProblem: fruitSaplingClearance(occupancy) };
@@ -347,20 +444,26 @@ function vegetationProblem(
 	// Apply the same saved-map restrictions before checking trunk occupancy
 	// and spacing, whether the tile came from Preview or a direct command.
 	const index = tile.y * map.width + tile.x;
-	const forbidden = action === "plant-grass" ? map.noGrass : map.noTrees;
+	// A tea sapling is a bush, not a tree, so the map's NoTrees zones do not
+	// apply. It goes on diggable ground instead, like a tilled crop.
+	const tea = action === "plant-tea-bush";
+	const forbidden =
+		action === "plant-grass" ? map.noGrass : tea ? undefined : map.noTrees;
 	if (
 		!farmMapContains(map, tile) ||
 		map.placement?.has(index) !== true ||
 		forbidden?.has(index) === true
 	)
 		return "The map blocks planting here";
+	if (tea && !map.diggable.has(index))
+		return "Tea saplings need diggable ground";
 	const blocked = farmOccupancyProblem(occupancyAt(tile), tile);
 	if (blocked !== undefined) return blocked;
 	// A new tree also needs separation from stationary fruit saplings.
-	// Grass occupies only the immediate growth ring.
+	// Grass and tea bushes occupy only the immediate growth ring.
 	const saplingProblem = spacing.saplingProblem(
 		tile,
-		action === "plant-grass" ? 1 : 2,
+		action === "plant-grass" || action === "plant-tea-bush" ? 1 : 2,
 	);
 	if (saplingProblem !== undefined) return saplingProblem;
 	if (isFruitTreeAction(action)) {
@@ -514,6 +617,81 @@ export function planFarmSoilEdit(
 	return { tiles, skipped };
 }
 
+/**
+ * Check every Ground action against the selection so the palette can grey out
+ * the ones that would change nothing. An action maps to undefined when at
+ * least one tile is eligible, or to the most common reason tiles were skipped.
+ *
+ * The user's current seed, species or obstacle is tried when it is set.
+ * Otherwise a representative option stands in: spacing, soil and map rules do
+ * not depend on which species or obstacle is chosen, and any in-season seed
+ * follows the same soil rules as the others.
+ */
+export function groundActionAvailability(
+	map: SoilMap,
+	occupancy: FarmOccupancy,
+	terrain: readonly TerrainMarker[],
+	scope: TileArea,
+	season: Season | undefined,
+	chosen: {
+		seedId: string;
+		vegetationId: (action: SoilAction) => string;
+		clumpId: string;
+	},
+) {
+	const inSeason = farmSeedsForSeason(season);
+	const availability = new Map<SoilAction, string | undefined>();
+	for (const { id: action } of soilActions) {
+		const vegetation = vegetationChoices(action);
+		const vegetationId = chosen.vegetationId(action);
+		const plan = planFarmSoilEdit(map, occupancy, terrain, scope, action, {
+			// An out-of-season choice is still reported, as the status line does.
+			seedId: chosen.seedId !== "" ? chosen.seedId : (inSeason[0]?.id ?? ""),
+			season,
+			vegetationId:
+				vegetationId !== "" ? vegetationId : (vegetation?.[0]?.id ?? ""),
+			clumpId:
+				chosen.clumpId !== "" ? chosen.clumpId : (farmClumps[0]?.id ?? ""),
+		});
+		if (plan.tiles.length > 0) {
+			availability.set(action, undefined);
+			continue;
+		}
+		// Report the reason that covers the most tiles in the selection.
+		const [reason] = Array.from(plan.skipped).reduce<[string, number]>(
+			(best, entry) => (entry[1] > best[1] ? entry : best),
+			["Nothing in the selection can change", 0],
+		);
+		availability.set(action, reason);
+	}
+	return availability;
+}
+
+/**
+ * Today's day count since the start of Year 1, as Game1.Date.TotalDays gives
+ * it: 112 days a year, 28 a season. Undefined when the saved date is unusable.
+ */
+function farmTotalDays(game: {
+	year?: number | undefined;
+	currentSeason?: string | undefined;
+	dayOfMonth?: number | undefined;
+}) {
+	const season = farmPlantingSeason(game.currentSeason);
+	const seasonIndex = season === undefined ? -1 : SEASONS.indexOf(season);
+	const { year, dayOfMonth: day } = game;
+	if (
+		year === undefined ||
+		day === undefined ||
+		seasonIndex < 0 ||
+		!Number.isInteger(year) ||
+		!Number.isInteger(day) ||
+		year < 1 ||
+		day < 1
+	)
+		return undefined;
+	return ((year - 1) * 4 + seasonIndex) * 28 + day - 1;
+}
+
 /** Ignore the soil records themselves while retaining every other blocker. */
 function withoutSoil(occupancy: FarmOccupancy, indexes: ReadonlySet<number>) {
 	return {
@@ -628,35 +806,53 @@ export function applyFarmSoilEdit(
 			if (edit.action === "place-tree" || isFruitTreeAction(edit.action))
 				spacing.trees.add(key);
 		}
+		// Tea bushes record their planting day, so their age needs today's date.
+		const today = farmTotalDays(document.SaveGame);
+		if (edit.action === "plant-tea-bush" && today === undefined)
+			return Result.fail(new MutationError("The saved date is unknown."));
 		const entries = (farm.terrainFeatures ??= []);
 		for (const { x, y } of edit.tiles) {
-			// The grass starter constructor uses four tufts. Wild tree seeds
-			// use stage zero and mature trees use stage five.
+			// The grass starter constructor uses four tufts. Trees use the
+			// stage of their action, from seed to mature.
+			const stage = treeActionStage(edit.action) ?? 0;
 			entries.push({
 				key: { X: x, Y: y },
 				value:
-					edit.action === "plant-grass"
+					edit.action === "plant-tea-bush"
 						? {
-								$type: "StardewValley.TerrainFeatures.Grass",
-								grassType: Number(vegetation.id),
-								numberOfWeeds: 4,
+								// The Tea Sapling places a size-3 bush on its tile. Backdate
+								// the planting day by the chosen age, never before day 0.
+								$type: "StardewValley.TerrainFeatures.Bush",
+								size: 3,
+								tilePosition: { X: x, Y: y },
+								datePlanted: Math.max(0, (today ?? 0) - Number(vegetation.id)),
+								tileSheetOffset: 0,
+								flipped: false,
+								townBush: false,
+								drawShadow: true,
 							}
-						: isFruitTreeAction(edit.action)
+						: edit.action === "plant-grass"
 							? {
-									// A stage-four tree starts at age zero with no fruit.
-									$type: "StardewValley.TerrainFeatures.FruitTree",
-									treeId: vegetation.id,
-									growthStage: edit.action === "place-fruit-tree" ? 4 : 0,
-									daysUntilMature: edit.action === "place-fruit-tree" ? 0 : 28,
-									health: 10,
-									fruit: [],
+									$type: "StardewValley.TerrainFeatures.Grass",
+									grassType: Number(vegetation.id),
+									numberOfWeeds: 4,
 								}
-							: {
-									$type: "StardewValley.TerrainFeatures.Tree",
-									treeType: vegetation.id,
-									growthStage: edit.action === "place-tree" ? 5 : 0,
-									health: 10,
-								},
+							: isFruitTreeAction(edit.action)
+								? {
+										// A stage-four tree starts at age zero with no fruit.
+										$type: "StardewValley.TerrainFeatures.FruitTree",
+										treeId: vegetation.id,
+										growthStage: stage,
+										daysUntilMature: fruitTreeDaysUntilMature(stage),
+										health: 10,
+										fruit: [],
+									}
+								: {
+										$type: "StardewValley.TerrainFeatures.Tree",
+										treeType: wildTreeTypeFor(vegetation.id, { x, y }),
+										growthStage: stage,
+										health: 10,
+									},
 			});
 		}
 		const label =

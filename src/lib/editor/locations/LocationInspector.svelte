@@ -58,17 +58,22 @@
 		farmClumps,
 		farmSeeds,
 		farmSeedsForSeason,
+		groundActionAvailability,
 		isFruitTreeAction,
 		planFarmSoilEdit,
 		soilActions,
+		treeActionStage,
 		vegetationChoices,
+		wildTreeTypeFor,
 	} from "./soil.ts";
 	import { loadFloorSwatches } from "./terrain.ts";
 	import {
+		blueGrassFrames,
 		clumpFrame,
 		fenceFrame,
 		fruitTreeFrames,
 		springGrassFrames,
+		teaBushFrames,
 		wildTreeFrames,
 		type WorldFrame,
 	} from "./world-art.ts";
@@ -222,6 +227,7 @@
 	let grassStarterId = $state("");
 	let wildTreeId = $state("");
 	let fruitTreeId = $state("");
+	let teaBushId = $state("");
 	let groundClumpId = $state("");
 	// Both callers supply the same soil planner, but a catalog choice carries
 	// its own ID and action. The Ground controls keep their own preferences.
@@ -241,9 +247,11 @@
 		catalogGround?.id ??
 			(soilTool.id === "plant-grass"
 				? grassStarterId
-				: isFruitTreeAction(soilTool.id)
-					? fruitTreeId
-					: wildTreeId),
+				: soilTool.id === "plant-tea-bush"
+					? teaBushId
+					: isFruitTreeAction(soilTool.id)
+						? fruitTreeId
+						: wildTreeId),
 	);
 	// Build search from the same choices the placement commands already
 	// accept. A result carries its operation so selecting it needs no
@@ -358,25 +366,13 @@
 
 		const frame =
 			entry.action === "plant-grass"
-				? entry.id === "1"
+				? // Grass Starter is ID 1 and Blue Grass Starter is ID 7.
+					entry.id === "1"
 					? springGrassFrames[0]
-					: undefined
-				: isFruitTreeAction(entry.action)
-					? fruitTreeFrames(
-							entry.id,
-							undefined,
-							entry.action === "place-fruit-tree" ? 4 : 0,
-							false,
-							false,
-						).at(-1)
-					: entry.action === "plant-tree-seed" || entry.action === "place-tree"
-						? wildTreeFrames(
-								entry.id,
-								entry.action === "place-tree" ? 5 : 0,
-								false,
-								false,
-							).at(-1)
-						: undefined;
+					: entry.id === "7"
+						? blueGrassFrames[0]
+						: undefined
+				: vegetationFrames(entry.action, entry.id).at(-1);
 		return (
 			frame && {
 				url: frame.url,
@@ -386,6 +382,27 @@
 				height: frame.height,
 			}
 		);
+	}
+
+	/**
+	 * The art for a tree or tea bush choice at the stage its action writes.
+	 * A Mossy Seed shows the first Green Rain tree it can grow into.
+	 */
+	function vegetationFrames(
+		action: (typeof soilActions)[number]["id"],
+		id: string,
+	): readonly WorldFrame[] {
+		if (action === "plant-tea-bush") return teaBushFrames(Number(id));
+		const stage = treeActionStage(action);
+		if (stage === undefined) return [];
+		return isFruitTreeAction(action)
+			? fruitTreeFrames(id, undefined, stage, false, false)
+			: wildTreeFrames(
+					wildTreeTypeFor(id, { x: 0, y: 0 }),
+					stage,
+					false,
+					false,
+				);
 	}
 
 	function choosePlacement(entry: PlacementEntry) {
@@ -684,6 +701,37 @@
 			: undefined,
 	);
 
+	// Grey out Ground actions with no eligible tile in the selection, such as
+	// a tree beside another tree, while bulk actions like Till stay available.
+	// Without a selection there is nothing to check, so every action is offered.
+	const groundAvailability = $derived(
+		areaTool === "ground" &&
+			!pickingArea &&
+			areaScope !== undefined &&
+			map &&
+			location?.farmOccupancy
+			? groundActionAvailability(
+					map,
+					location.farmOccupancy,
+					location.terrain ?? [],
+					areaScope,
+					location.farmSeason,
+					{
+						seedId: groundSeedId,
+						vegetationId: (action) =>
+							action === "plant-grass"
+								? grassStarterId
+								: action === "plant-tea-bush"
+									? teaBushId
+									: isFruitTreeAction(action)
+										? fruitTreeId
+										: wildTreeId,
+						clumpId: groundClumpId,
+					},
+				)
+			: undefined,
+	);
+
 	// If the revision or preview changes while a dialog is open, close it
 	// with its old preview so a new batch requires its own confirmation.
 	const removalConfirmation = $derived({
@@ -754,26 +802,12 @@
 			tiles = soilPreview.tiles;
 			if (soilTool.id === "place-clump" && clumpId !== "")
 				frames = [clumpFrame(Number(clumpId), seedSheet)];
-			else if (
-				soilTool.id === "place-tree" ||
-				soilTool.id === "plant-tree-seed"
-			)
-				frames = wildTreeFrames(
-					vegetationId,
-					soilTool.id === "place-tree" ? 5 : 0,
-					false,
-					false,
-				);
-			else if (isFruitTreeAction(soilTool.id))
-				frames = fruitTreeFrames(
-					vegetationId,
-					undefined,
-					soilTool.id === "place-fruit-tree" ? 4 : 0,
-					false,
-					false,
-				);
+			else if (soilTool.id !== "plant-grass")
+				frames = vegetationFrames(soilTool.id, vegetationId);
 			else if (soilTool.id === "plant-grass" && vegetationId === "1")
 				frames = springGrassFrames;
+			else if (soilTool.id === "plant-grass" && vegetationId === "7")
+				frames = blueGrassFrames;
 		} else if (placementChoice.kind === "object" && selectedPlacementObject) {
 			const choice = selectedPlacementObject;
 			const frame =
@@ -2119,7 +2153,7 @@
 								<span>
 									{flooringMaterialName(marker.material) ??
 										(marker.material === undefined
-											? marker.label
+											? (marker.description ?? marker.label)
 											: `Flooring (material ${marker.material})`)}
 								</span>
 							{/each}
@@ -2339,10 +2373,16 @@
 
 										<div class="sprite-palette">
 											{#each soilActions as action (action.id)}
+												{@const unavailable = groundAvailability?.get(
+													action.id,
+												)}
+												<!-- An unavailable action explains itself in its tooltip. -->
 												<button
 													class="study-kit study-button area-mode-button"
 													type="button"
 													aria-pressed={soilTool.id === action.id}
+													disabled={unavailable !== undefined}
+													title={unavailable}
 													onclick={() => (groundTool = action)}
 												>
 													{action.label}
@@ -2412,7 +2452,11 @@
 									<label>
 										{soilTool.id === "plant-grass"
 											? "Grass starter"
-											: "Tree species"}
+											: soilTool.id === "plant-tea-bush"
+												? "Growth stage"
+												: soilTool.id === "plant-tree-seed"
+													? "Tree seed"
+													: "Tree species"}
 
 										<select
 											class="study-input"
@@ -2420,6 +2464,8 @@
 											onchange={(event) => {
 												if (soilTool.id === "plant-grass")
 													grassStarterId = event.currentTarget.value;
+												else if (soilTool.id === "plant-tea-bush")
+													teaBushId = event.currentTarget.value;
 												else if (isFruitTreeAction(soilTool.id))
 													fruitTreeId = event.currentTarget.value;
 												else wildTreeId = event.currentTarget.value;

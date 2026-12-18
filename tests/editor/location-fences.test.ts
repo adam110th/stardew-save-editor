@@ -674,3 +674,57 @@ it.effect("places a Crab Pot only on a valid run of water", () =>
 		});
 	}),
 );
+
+it.effect("places an Artifact Spot only on diggable ground", () =>
+	Effect.gen(function* () {
+		const document = tinyFixture();
+		const farm = { $type: "StardewValley.Farm", name: "Farm" } as const;
+		document.SaveGame.locations = [farm];
+		// All three tiles accept objects, but only the first two can be dug.
+		const rules = {
+			width: 3,
+			height: 1,
+			placement: new Set([0, 1, 2]),
+			diggable: new Set([0, 1]),
+		};
+		const preview = planFarmObjectPlacement(
+			rules,
+			readFarmOccupancy(farm),
+			{ left: 0, top: 0, right: 2, bottom: 0 },
+			"area",
+			undefined,
+			"590",
+		);
+		expect(preview.tiles).toEqual([
+			{ x: 0, y: 0 },
+			{ x: 1, y: 0 },
+		]);
+		expect(preview.problems).toEqual(["Artifact Spots need diggable ground."]);
+
+		const session = yield* makeFarmHistory(document, {
+			diggable: new Set([0, 1]),
+		});
+		yield* session.execute([
+			{
+				type: "farm-objects-place",
+				locationIndex: 0,
+				itemId: "590",
+				tiles: preview.tiles,
+			},
+		]);
+		const saved = parser.parse(
+			exportDocument((yield* session.snapshot).document),
+		).SaveGame.locations?.[0];
+		if (saved?.$type !== "StardewValley.Farm") throw new Error("Missing farm");
+		// The game's own spot: a small plain Arch object with no category.
+		expect(saved.objects?.[0]?.value).toMatchObject({
+			$type: "StardewValley.Object",
+			itemId: "590",
+			name: "Artifact Spot",
+			type: "Arch",
+			category: 0,
+			bigCraftable: false,
+			parentSheetIndex: 590,
+		});
+	}),
+);

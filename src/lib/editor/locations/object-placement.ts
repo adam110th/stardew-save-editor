@@ -174,8 +174,24 @@ const crabPot = {
 	crabPot: true,
 } as const;
 
+// An Artifact Spot (the wriggling worms) is a plain object that the hoe digs
+// up for an artifact or other treasure. The game files it under the "Arch"
+// type with no category or price, and spawns it only on diggable ground.
+const artifactSpot = {
+	id: "590",
+	name: "Artifact Spot",
+	spriteIndex: 590,
+	price: 0,
+	artifactSpot: true,
+} as const;
+
 export function isSmallFarmObject(choice: (typeof farmObjectChoices)[number]) {
-	return "sprinkler" in choice || "torch" in choice || "crabPot" in choice;
+	return (
+		"sprinkler" in choice ||
+		"torch" in choice ||
+		"crabPot" in choice ||
+		"artifactSpot" in choice
+	);
 }
 
 export const farmObjectChoices = [
@@ -185,6 +201,7 @@ export const farmObjectChoices = [
 	torch,
 	gardenPot,
 	crabPot,
+	artifactSpot,
 ];
 
 /** Classify saved sprinklers against the same IDs offered by Place. */
@@ -239,6 +256,13 @@ function matchesPaletteObject(value: SavedObject) {
 
 	if (value.$type === "StardewValley.Fence")
 		return fenceChoices.some(({ id }) => id === value.itemId);
+	// Artifact Spots are small plain objects, unlike the big craftables below.
+	if (
+		value.$type === "StardewValley.Object" &&
+		value.bigCraftable !== true &&
+		value.itemId === artifactSpot.id
+	)
+		return true;
 	return craftableChoices.some(
 		(choice) =>
 			value.$type ===
@@ -418,8 +442,17 @@ function objectMapProblem(
 	tile: MapTile,
 	sprinkler: boolean,
 	waterPlacement: boolean,
+	diggablePlacement = false,
 ) {
 	if (!farmMapContains(map, tile)) return "The object must fit on the farm.";
+	// Artifact Spots go only where the game could spawn them. A map without
+	// Diggable data cannot say, so it falls through to ordinary placement.
+	if (
+		diggablePlacement &&
+		map.diggable !== undefined &&
+		!map.diggable.has(tile.y * map.width + tile.x)
+	)
+		return "Artifact Spots need diggable ground.";
 	if (sprinkler && !farmMapAllowsSprinkler(map, tile))
 		return "The map blocks sprinklers on some tiles.";
 	if (waterPlacement)
@@ -456,7 +489,9 @@ function objectOccupancyCheck(
 
 export function planFarmObjectPlacement(
 	map: Pick<LocationMap, "width" | "height" | "placement"> &
-		Partial<Pick<LocationMap, "noSprinklers" | "water" | "noCrabPots">>,
+		Partial<
+			Pick<LocationMap, "noSprinklers" | "water" | "noCrabPots" | "diggable">
+		>,
 	occupancy: FarmOccupancy,
 	scope: TileArea,
 	pattern: FlooringFillMode,
@@ -504,6 +539,8 @@ export function planFarmObjectPlacement(
 	);
 
 	const waterPlacement = destinationId === crabPot.id;
+	const diggablePlacement =
+		(destinationId ?? replacement?.destinationId) === artifactSpot.id;
 
 	// Index the saved footprints once for the full selection. The outgoing
 	// record is exempted by index on its own replacement tile.
@@ -525,7 +562,13 @@ export function planFarmObjectPlacement(
 		}
 		// Ignore just the outgoing record. A path can share the tile, but
 		// other occupancy still blocks the swap.
-		const mapProblem = objectMapProblem(map, tile, sprinkler, waterPlacement);
+		const mapProblem = objectMapProblem(
+			map,
+			tile,
+			sprinkler,
+			waterPlacement,
+			diggablePlacement,
+		);
 		const collision =
 			mapProblem === undefined
 				? checkOccupancy(tile, !waterPlacement, target?.index)
@@ -611,6 +654,7 @@ export function applyFarmObjectPlacement(
 			tile,
 			"sprinkler" in choice,
 			"crabPot" in choice,
+			"artifactSpot" in choice,
 		);
 		if (mapProblem !== undefined)
 			return Result.fail(new MutationError(mapProblem));
@@ -724,7 +768,12 @@ export function applyFarmObjectPlacement(
 													: "StardewValley.Object",
 						itemId: choice.id,
 						name: choice.name,
-						type: "crabPot" in choice ? "interactive" : "Crafting",
+						type:
+							"crabPot" in choice
+								? "interactive"
+								: "artifactSpot" in choice
+									? "Arch"
+									: "Crafting",
 						category:
 							"sprinkler" in choice ? -8 : isSmallFarmObject(choice) ? 0 : -9,
 						stack: 1,
