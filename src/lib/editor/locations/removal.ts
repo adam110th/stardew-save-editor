@@ -549,6 +549,33 @@ export function applyFarmRemoval(
 			new MutationError("Confirm the consequences of removing these objects."),
 		);
 
+	inventory = removeFarmRecords(farm, action.locationIndex, targets, inventory);
+
+	return Result.succeed({
+		label: targets.every(({ group }) => group === "objects")
+			? `Remove ${targets.length} farm objects`
+			: targets.every(({ group }) => group === "flooring")
+				? `Remove ${targets.length} flooring ${targets.length === 1 ? "tile" : "tiles"}`
+				: targets.some(({ group }) => group === "flooring")
+					? "Remove farm obstacles and flooring"
+					: `Remove ${targets.length} farm obstacles`,
+		review: "standalone" as const,
+		inventory,
+	});
+}
+
+/**
+ * Delete the given saved records from the farm in one pass per collection.
+ * Positions refer to the collections as they are before this call. Placed
+ * objects own Storage handles keyed by their position, so the handles of the
+ * objects that remain are renumbered along with them.
+ */
+export function removeFarmRecords(
+	farm: Farm,
+	locationIndex: number,
+	targets: readonly Pick<RemovalTarget, "collection" | "index">[],
+	inventory?: InventoryIdentityState,
+) {
 	const indices = (collection: Collection) =>
 		new Set(
 			targets
@@ -557,7 +584,7 @@ export function applyFarmRemoval(
 		);
 	const removedObjects = indices("objects");
 	if (farm.objects && removedObjects.size > 0) {
-		const path = `locations.${action.locationIndex}`;
+		const path = `locations.${locationIndex}`;
 		const oldIds = inventory?.identities;
 		const identities = oldIds ? { ...oldIds } : undefined;
 		const remaining = farm.objects.filter(
@@ -611,15 +638,5 @@ export function applyFarmRemoval(
 			(_, index) => !removedLargeTerrain.has(index),
 		);
 
-	return Result.succeed({
-		label: targets.every(({ group }) => group === "objects")
-			? `Remove ${targets.length} farm objects`
-			: targets.every(({ group }) => group === "flooring")
-				? `Remove ${targets.length} flooring ${targets.length === 1 ? "tile" : "tiles"}`
-				: targets.some(({ group }) => group === "flooring")
-					? "Remove farm obstacles and flooring"
-					: `Remove ${targets.length} farm obstacles`,
-		review: "standalone" as const,
-		inventory,
-	});
+	return inventory;
 }

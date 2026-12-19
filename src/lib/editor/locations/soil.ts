@@ -671,7 +671,7 @@ export function groundActionAvailability(
  * Today's day count since the start of Year 1, as Game1.Date.TotalDays gives
  * it: 112 days a year, 28 a season. Undefined when the saved date is unusable.
  */
-function farmTotalDays(game: {
+export function farmTotalDays(game: {
 	year?: number | undefined;
 	currentSeason?: string | undefined;
 	dayOfMonth?: number | undefined;

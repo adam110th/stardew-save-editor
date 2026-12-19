@@ -201,7 +201,7 @@ const forageCrops = new Map([
  * Pick the object that identifies a planted crop: what it grows, or for wild
  * seeds (sprite row 23), which harvest a random forage item, the seed itself.
  */
-function cropItem(crop: SavedCrop) {
+export function cropItem(crop: SavedCrop) {
 	// The editor saves a wild seed's ID in whichForageCrop, the game in seedIndex.
 	const seed = farmSeeds.find(
 		({ id }) => id === crop.seedIndex || id === crop.whichForageCrop,
