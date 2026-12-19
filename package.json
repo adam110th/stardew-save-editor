@@ -61,7 +61,7 @@
 		"patch-package": "^8.0.1",
 		"string-similarity-js": "^2.1.4",
 		"svelte": "5.57.3",
-		"svelte-check": "4.7.8",
+		"svelte-check": "4.8.1",
 		"tslib": "^2.9.1",
 		"tsx": "^4.23.15",
 		"typescript": "6.0.3",
