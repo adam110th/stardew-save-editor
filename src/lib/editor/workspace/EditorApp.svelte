@@ -308,6 +308,21 @@
 					tool that decrypted it.
 				</p>
 
+				<!-- Encryption tools can rename the account folder in their output.
+				     GarlicSaves has been seen to reverse the ID's bytes, and the
+				     console ignores a save in a folder that is not its account ID. -->
+				<p
+					class="playstation-warning"
+					role="note"
+				>
+					<strong>Check the folder name.</strong>
+					After encrypting, make sure the save is still in
+					<code>PS4/SAVEDATA/&lt;your account ID&gt;/CUSA26625/</code>
+					. Some tools rename that folder, for example by reversing the ID. If it
+					has changed, use the folder name from your original backup, or the console
+					won't show the save.
+				</p>
+
 				<button
 					type="button"
 					class="study-button study-button--constructive study-button--filled"
@@ -420,6 +435,13 @@
 	/* The next step names a long file; give it the full row under the button. */
 	.playstation-export .playstation-next {
 		flex-basis: 100%;
+	}
+	/* The folder warning sits on its own row, marked like a caution note. */
+	.playstation-export .playstation-warning {
+		flex-basis: 100%;
+		padding: 4px 8px;
+		border-inline-start: 4px solid #b5651d;
+		background: #ffe2b0;
 	}
 	.playstation-export code {
 		overflow-wrap: anywhere;
