@@ -38,7 +38,7 @@
 	},
 	"devDependencies": {
 		"@effect/language-service": "0.87.5",
-		"@effect/platform-node": "4.0.6",
+		"@effect/platform-node": "4.2.1",
 		"@effect/tsgo": "0.68.1",
 		"@effect/vitest": "4.0.6",
 		"@sentry/sveltekit": "^11.12.0",
