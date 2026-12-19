@@ -3,6 +3,7 @@ import { expect, it, vi } from "vitest";
 
 import { tinyEditorFixture } from "../helpers/editor-document.ts";
 import { openTestDocument } from "../helpers/open-editor.ts";
+import { installSyntheticPointerCapture } from "../helpers/synthetic-pointer-capture.ts";
 import LocationHarness from "./LocationHarness.svelte";
 
 const mapLoad = vi.hoisted(() => ({
@@ -67,6 +68,94 @@ it.each([360, 1150])(
 		}
 	},
 );
+
+installSyntheticPointerCapture();
+
+it("offers only mapped locations, shows ready times and sweeps out an area", async () => {
+	const save = tinyEditorFixture();
+	Object.assign(save.SaveGame, {
+		whichFarm: "0",
+		currentSeason: "spring",
+		dayOfMonth: 10,
+		year: 1,
+	});
+	save.SaveGame.locations = [
+		{
+			$type: "StardewValley.Farm",
+			name: "Farm",
+			objects: [
+				{
+					key: { X: 4, Y: 4 },
+					value: {
+						$type: "StardewValley.Object",
+						name: "Keg",
+						itemId: "12",
+						bigCraftable: true,
+						minutesUntilReady: 2000,
+						heldObject: { $type: "StardewValley.Object", name: "Wine" },
+					},
+				},
+			],
+		},
+		{ $type: "StardewValley.GameLocation", name: "Town" },
+	];
+	const opened = await openTestDocument(save, {}, { includeProofs: true });
+	const page = render(LocationHarness, { model: opened.model });
+	try {
+		const map = await page.findByRole("application", { name: "Farm map" });
+		// Town has no map preview yet, so the list says more are coming.
+		const picker = page.getByRole("combobox", { name: "Location" });
+		expect(
+			within(picker)
+				.getAllByRole("option")
+				.map((option) => [option.textContent, option.hasAttribute("disabled")]),
+		).toEqual([
+			["Farm", false],
+			["Others coming soon…", true],
+		]);
+
+		map.focus();
+		await fireEvent.keyDown(map, { key: "Enter" });
+		expect(
+			page.getAllByText("Keg (Wine) · Ready Spring 11, Year 1 at 3:20 PM"),
+		).not.toHaveLength(0);
+		const ready = page.getByRole("region", { name: "Ready time" });
+		expect(
+			within(ready)
+				.getByRole("button", { name: "Set ready time" })
+				.hasAttribute("disabled"),
+		).toBe(false);
+		// The test map marks no tile Diggable, so there is nothing to clear.
+		const clear = page.getByRole("button", { name: "Clear all" });
+		expect(clear.hasAttribute("disabled")).toBe(true);
+		expect(clear.title).toBe("No tillable ground in the selection");
+
+		// Dragging from the selected tile grows it into an area.
+		const bounds = map.getBoundingClientRect();
+		const tilePixels = Math.min(map.clientWidth, map.clientHeight) / 8;
+		const start = {
+			clientX: bounds.left + map.clientWidth / 2 + 1,
+			clientY: bounds.top + map.clientHeight / 2 + 1,
+			pointerId: 1,
+			button: 0,
+		};
+		const end = {
+			...start,
+			clientX: start.clientX + tilePixels * 2,
+			clientY: start.clientY + tilePixels,
+		};
+		await fireEvent.pointerDown(map, start);
+		await fireEvent.pointerMove(map, end);
+		await fireEvent.pointerUp(map, end);
+		expect(page.getByText("3 × 2 tiles")).toBeTruthy();
+		expect(within(ready).getByRole("status").textContent).toBe(
+			"Keg (Wine) · Ready Spring 11, Year 1 at 3:20 PM",
+		);
+	} finally {
+		page.unmount();
+		await opened.close();
+	}
+});
 
 it("reaches overlapping records by keyboard and returns focus from storage", async () => {
 	const save = tinyEditorFixture();

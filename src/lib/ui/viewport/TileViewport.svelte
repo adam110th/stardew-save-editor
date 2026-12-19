@@ -24,6 +24,8 @@
 		onTile,
 		onKey,
 		onTileArrow,
+		onTileDragStart,
+		onTileDrag,
 	}: {
 		width: number;
 		height: number;
@@ -36,6 +38,13 @@
 		onTile: (tile: MapTile) => void;
 		onKey?: (event: KeyboardEvent) => void;
 		onTileArrow?: (direction: MapTile) => boolean;
+		/**
+		 * Asked when a single pointer goes down on a tile. Returning true makes
+		 * this gesture sweep across tiles instead of panning the camera.
+		 */
+		onTileDragStart?: (tile: MapTile, event: PointerEvent) => boolean;
+		/** Reports each new tile a tile sweep reaches, clamped to the map. */
+		onTileDrag?: (tile: MapTile) => void;
 	} = $props();
 
 	let viewport: HTMLDivElement;
@@ -47,6 +56,10 @@
 	// Pointer bookkeeping is local to the gesture. Only the camera affects rendering.
 	const pointers = new SvelteMap<number, ViewportPoint>();
 	let tapOrigin: ViewportPoint | undefined;
+	// A tile sweep remembers the tile it last reported, so it reports each tile
+	// once, and whether it left its first tile. A sweep that never leaves its
+	// first tile is still an ordinary tap.
+	let sweep: { tile: MapTile; moved: boolean } | undefined;
 
 	onMount(() => {
 		fit();
@@ -107,6 +120,15 @@
 			: null;
 	}
 
+	/** The tile under the pointer, pulled back inside the map's edges. */
+	function clampedPointerTile(event: PointerEvent): MapTile {
+		const tile = viewportToTile(camera, localPoint(event));
+		return {
+			x: Math.min(width - 1, Math.max(0, tile.x)),
+			y: Math.min(height - 1, Math.max(0, tile.y)),
+		};
+	}
+
 	function zoom(anchor: ViewportPoint, factor: number) {
 		// Cap zoom so the viewport remains usable with both small and large maps.
 		camera = zoomAt(
@@ -142,6 +164,13 @@
 		const point = localPoint(event);
 		// Any second pointer turns the gesture into navigation for its full lifetime.
 		tapOrigin = pointers.size === 0 ? point : undefined;
+		// Only a first pointer can start a sweep. A second pointer always
+		// navigates, so it ends any sweep in progress.
+		const tile = pointers.size === 0 ? pointerTile(event) : null;
+		sweep =
+			tile && onTileDragStart?.(tile, event) === true
+				? { tile, moved: false }
+				: undefined;
 		pointers.set(event.pointerId, point);
 		focus();
 		viewport.setPointerCapture(event.pointerId);
@@ -153,6 +182,17 @@
 		const point = localPoint(event);
 		pointers.set(event.pointerId, point);
 		const other = [...pointers].find(([id]) => id !== event.pointerId)?.[1];
+		if (other) sweep = undefined;
+		if (sweep) {
+			// Report the sweep only when it reaches a new tile, so a still
+			// pointer does not repeat the same selection.
+			const tile = clampedPointerTile(event);
+			if (tile.x !== sweep.tile.x || tile.y !== sweep.tile.y) {
+				sweep = { tile, moved: true };
+				onTileDrag?.(tile);
+			}
+			return;
+		}
 		if (other) {
 			// Zoom about the old midpoint, then follow the moving midpoint.
 			const distance = Math.hypot(previous.x - other.x, previous.y - other.y);
@@ -180,6 +220,11 @@
 		if (!pointers.delete(event.pointerId)) return;
 		const start = tapOrigin;
 		tapOrigin = undefined;
+		// A sweep that reached other tiles has already reported its selection.
+		// One that stayed on its first tile falls through to the tap below.
+		const swept = sweep?.moved === true;
+		sweep = undefined;
+		if (swept) return;
 		if (event.type !== "pointerup" || !start) return;
 		const point = localPoint(event);
 		if (Math.hypot(point.x - start.x, point.y - start.y) >= 6) return;
