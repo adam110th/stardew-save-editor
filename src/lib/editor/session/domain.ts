@@ -20,6 +20,10 @@ import {
 	type PlaceFarmBuilding,
 } from "../locations/building-move.ts";
 import {
+	applyGroundClear,
+	type ClearFarmGround,
+} from "../locations/clear-ground.ts";
+import {
 	applyFarmFlooringPlacement,
 	type PlaceFarmFlooring,
 } from "../locations/flooring.ts";
@@ -36,6 +40,7 @@ import {
 	applyFarmObjectPlacement,
 	type PlaceFarmObjects,
 } from "../locations/object-placement.ts";
+import { applyReadyTime, type SetReadyTime } from "../locations/ready-time.ts";
 import {
 	applyFarmRemoval,
 	type RemoveFarmObstacles,
@@ -109,6 +114,8 @@ export type ResolvedMutation =
 	| RemoveFarmObstacles
 	| PlaceFarmFlooring
 	| EditFarmSoil
+	| ClearFarmGround
+	| SetReadyTime
 	| PlaceFarmObjects
 	| PlaceFarmFurniture
 	| PlaceFarmBuilding
@@ -217,6 +224,10 @@ export function applyResult(
 		return applyFarmFurniture(document, mutation, map);
 	if (mutation.type === "farm-soil-edit")
 		return applyFarmSoilEdit(document, mutation, map);
+	if (mutation.type === "farm-ground-clear")
+		return applyGroundClear(document, mutation, inventory, map);
+	if (mutation.type === "farm-ready-time-set")
+		return applyReadyTime(document, mutation);
 	if (mutation.type === "farm-flooring-place")
 		return applyFarmFlooringPlacement(document, mutation, map);
 	if (isInventoryMutation(mutation))

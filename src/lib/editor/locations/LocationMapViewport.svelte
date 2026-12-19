@@ -38,6 +38,7 @@
 		areaPrompt,
 		pickingArea,
 		pickAreaTile,
+		selectArea,
 		removalTargets,
 		placementTargets,
 		placementArt,
@@ -62,6 +63,8 @@
 		areaPrompt: string;
 		pickingArea: boolean;
 		pickAreaTile: (tile: MapTile) => void;
+		/** Select the rectangle between two tiles, or undefined while sweeps are off. */
+		selectArea?: ((first: MapTile, second: MapTile) => void) | undefined;
 		removalTargets: readonly RemovalTarget[];
 		placementTargets: readonly (FlooringPlacementTile & {
 			blocked?: boolean;
@@ -293,6 +296,49 @@
 	/** Focus the map after an inspector action starts keyboard picking. */
 	export function focusMap() {
 		viewport.focus();
+	}
+
+	// The fixed corner of a sweep across the map. Each tile the sweep reaches
+	// becomes the opposite corner of the selected area.
+	let sweepAnchor: MapTile | undefined;
+
+	/**
+	 * Decide whether a press starts an area sweep rather than a camera pan.
+	 * Shift starts a new area anywhere. Without Shift, pressing on the current
+	 * selection grows it: on a selected area the sweep keeps the corner farthest
+	 * from the press fixed, so dragging outward adds tiles to that area.
+	 */
+	function startSweep(tile: MapTile, event: PointerEvent) {
+		sweepAnchor = undefined;
+		if (!selectArea || placement || pickingArea) return false;
+		const inArea =
+			area !== undefined &&
+			tile.x >= area.left &&
+			tile.x <= area.right &&
+			tile.y >= area.top &&
+			tile.y <= area.bottom;
+		// A selected building spans many tiles, so only a one-tile selection
+		// (a tile or placed object) counts as pressing on the selection.
+		const onSelectedTile =
+			!selectedBuilding &&
+			selectedTile !== undefined &&
+			selectedTile.x === tile.x &&
+			selectedTile.y === tile.y;
+		if (!event.shiftKey && !inArea && !onSelectedTile) return false;
+		sweepAnchor =
+			inArea && !event.shiftKey
+				? {
+						x:
+							tile.x - area.left < area.right - tile.x ? area.right : area.left,
+						y:
+							tile.y - area.top < area.bottom - tile.y ? area.bottom : area.top,
+					}
+				: tile;
+		return true;
+	}
+
+	function sweepTo(tile: MapTile) {
+		if (sweepAnchor) selectArea?.(sweepAnchor, tile);
 	}
 
 	function tapTile(tile: MapTile) {
@@ -872,6 +918,8 @@
 		{scene}
 		{overlay}
 		onTile={tapTile}
+		onTileDragStart={startSweep}
+		onTileDrag={sweepTo}
 		onKey={mapEditKey}
 		onTileArrow={stepTile}
 	/>

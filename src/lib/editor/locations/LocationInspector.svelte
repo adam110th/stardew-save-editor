@@ -12,6 +12,7 @@
 	import StoragePanel from "../storage/StoragePanel.svelte";
 	import ConfirmAction from "../workspace/ConfirmAction.svelte";
 	import { farmBuildingChoices, previewFarmBuilding } from "./building-move.ts";
+	import { planGroundClear } from "./clear-ground.ts";
 	import {
 		type FlooringFillMode,
 		flooringMaterialChoices,
@@ -45,6 +46,18 @@
 		isSmallFarmObject,
 		planFarmObjectPlacement,
 	} from "./object-placement.ts";
+	import {
+		clockName,
+		clockStep,
+		describeReady,
+		describeReadyRange,
+		gameDayName,
+		lastMinuteOfDay,
+		minutesPerDay,
+		planReadyTime,
+		readyDayChoices,
+		readyItemsIn,
+	} from "./ready-time.ts";
 	import {
 		areaBetween,
 		describeObjectDiscard,
@@ -217,7 +230,7 @@
 		{ id: "area", label: "Whole selection" },
 		{ id: "perimeter", label: "Perimeter" },
 	] as const;
-	type AreaEditTool = "remove" | "ground" | "place";
+	type AreaEditTool = "remove" | "ground" | "place" | "clear" | "ready";
 	let pendingAreaEdit = $state<AreaEditTool | null>(null);
 	const applyingAreaEdit = $derived(pendingAreaEdit !== null);
 	const applyingRemoval = $derived(pendingAreaEdit === "remove");
@@ -435,10 +448,19 @@
 	// Start on a mapped farm when possible, so opening Locations shows the
 	// viewport without requiring a trip through the full location list.
 	const locations = $derived(view.current?.locations ?? []);
+	// Only locations with a map preview are offered for now; the others return
+	// once they have one. A farm whose layout has no preview still appears, so
+	// the inspector can say why its map is missing, and a save without a farm
+	// falls back to its first location.
+	const pickableLocations = $derived.by(() => {
+		const mapped = locations.filter((row) => row.farmMap !== undefined);
+		if (mapped.length > 0) return mapped;
+		const farm = locations.find((row) => row.farmLayout !== undefined);
+		return farm ? [farm] : locations.slice(0, 1);
+	});
 	const location = $derived(
-		locations.find((row) => row.id === selectedId) ??
-			locations.find((row) => row.farmMap !== undefined) ??
-			locations[0],
+		pickableLocations.find((row) => row.id === selectedId) ??
+			pickableLocations[0],
 	);
 	const farmMap = $derived(location?.farmMap);
 	// Count only flooring inside the current selection, auto-selecting the
@@ -742,6 +764,33 @@
 			location?.sharedChestEndpoints,
 		),
 	});
+	// Clear all works on the same selection as the area tools. Its plan comes
+	// from the inspected records, and the saved command plans again on Apply.
+	const clearPlan = $derived(
+		map &&
+			location?.farmOccupancy &&
+			location.removalTargets &&
+			areaScope !== undefined
+			? planGroundClear(
+					map,
+					location.farmOccupancy,
+					location.removalTargets,
+					(location.terrain ?? []).flatMap(({ soil, x, y, terrainIndex }) =>
+						soil && terrainIndex !== undefined ? [{ x, y, terrainIndex }] : [],
+					),
+					areaScope,
+				)
+			: undefined,
+	);
+	const clearConfirmation = $derived({
+		revision: view.current?.revision,
+		targets: clearPlan?.targets,
+		description: describeObjectDiscard(
+			clearPlan?.targets ?? [],
+			location?.sharedChestEndpoints,
+		),
+	});
+
 	const replacementConfirmation = $derived({
 		revision: view.current?.revision,
 		destination: selectedPlacementObject?.id,
@@ -1011,9 +1060,58 @@
 			: [],
 	);
 
+	// Each timed record on the inspected tile gets its own ready line.
+	const tileReady = $derived(
+		inspectionTile && location?.readyItems
+			? readyItemsIn(
+					location.readyItems,
+					areaBetween(inspectionTile, inspectionTile),
+				)
+			: [],
+	);
+
+	// Ready times cover the selected area, or the inspected tile when one
+	// record or tile is selected.
+	const readyScope = $derived(
+		area ??
+			(inspectionTile
+				? areaBetween(inspectionTile, inspectionTile)
+				: areaScope),
+	);
+	const selectedReady = $derived(
+		readyScope && location?.readyItems
+			? readyItemsIn(location.readyItems, readyScope)
+			: [],
+	);
+	// The chosen ready time, as a day ahead of the save and a time of day in
+	// minutes after 6:00 AM. Both lists only offer the future, starting now.
+	let readyDay = $state(0);
+	let readyMinute = $state(0);
+	const readyDayOptions = Array.from(
+		{ length: readyDayChoices + 1 },
+		(_, day) => day,
+	);
+	const readyMinuteOptions = Array.from(
+		{ length: lastMinuteOfDay / clockStep + 1 },
+		(_, step) => step * clockStep,
+	);
+	const readyTarget = $derived(readyDay * minutesPerDay + readyMinute);
+	const readyPlan = $derived(planReadyTime(selectedReady, readyTarget));
+	// Grey out Apply with the reason that covers the most selected items.
+	const readyProblem = $derived(
+		selectedReady.length === 0
+			? "Nothing in the selection has a ready time"
+			: readyPlan.items.length > 0
+				? undefined
+				: Array.from(readyPlan.skipped).reduce<[string, number]>(
+						(best, entry) => (entry[1] > best[1] ? entry : best),
+						["Nothing in the selection can take this ready time", 0],
+					)[0],
+	);
 	// A bare tile already has its coordinates in the map strip.
 	const hasTileDetails = $derived(
-		selectedObject !== undefined ||
+		tileReady.length > 0 ||
+			selectedObject !== undefined ||
 			selectedBuilding !== undefined ||
 			tileObjects.length > 0 ||
 			tileBuildings.length > 0 ||
@@ -1278,6 +1376,18 @@
 		pickingArea = false;
 	}
 
+	/**
+	 * A sweep across the map selects the rectangle between its corners, as the
+	 * two-corner picker does, and replaces any single tile or record selection.
+	 */
+	function sweepArea(first: MapTile, second: MapTile) {
+		area = areaBetween(first, second);
+		singleTile = undefined;
+		selected = undefined;
+		chosenRemoveFloor = undefined;
+		chosenFromFloor = undefined;
+	}
+
 	function cancelAreaPick() {
 		firstCorner = undefined;
 		pickingArea = false;
@@ -1486,6 +1596,54 @@
 	function commitConfirmedAreaEdit() {
 		const edit = confirmedAreaEdit;
 		return edit ? submitAreaEdit(edit, true) : Promise.resolve(null);
+	}
+
+	function planClear(discardConfirmed = false): AreaEdit | undefined {
+		const revision = view.current?.revision;
+		const scope = areaScope;
+		if (
+			!location ||
+			scope === undefined ||
+			revision === undefined ||
+			clearPlan === undefined ||
+			clearPlan.problem !== undefined
+		)
+			return undefined;
+		return {
+			tool: "clear",
+			revision,
+			command: {
+				type: "farm-ground-clear",
+				locationIndex: Number(location.id),
+				scope,
+				discardConfirmed,
+			},
+			success: `Cleared ${clearPlan.tiles} ${clearPlan.tiles === 1 ? "tile" : "tiles"} to bare soil.`,
+		};
+	}
+
+	async function applyClear() {
+		const edit = planClear();
+		if (edit) await submitAreaEdit(edit);
+	}
+
+	async function applyReadyTime() {
+		const revision = view.current?.revision;
+		const scope = readyScope;
+		const count = readyPlan.items.length;
+		if (!location || scope === undefined || revision === undefined || !count)
+			return;
+		await submitAreaEdit({
+			tool: "ready",
+			revision,
+			command: {
+				type: "farm-ready-time-set",
+				locationIndex: Number(location.id),
+				scope,
+				minutes: readyTarget,
+			},
+			success: `Set the ready time for ${count} ${count === 1 ? "item" : "items"}.`,
+		});
 	}
 
 	async function showContents(ownerId: string) {
@@ -1896,6 +2054,35 @@
 			>
 				<MapToolIcon name="copy" />
 			</button>
+
+			<!-- Clear all returns tillable ground in the selection to bare,
+			     untilled soil. It is greyed out, with the reason, when nothing
+			     in the selection can be cleared. -->
+			{#if clearConfirmation.description !== "" && clearPlan?.problem === undefined}
+				{#key clearConfirmation}
+					<ConfirmAction
+						title="Clear to bare soil?"
+						description={clearConfirmation.description}
+						label="Clear all"
+						triggerClass="study-kit study-button"
+						disabled={applyingAreaEdit}
+						prepare={() => (confirmedAreaEdit = planClear(true))}
+						commit={commitConfirmedAreaEdit}
+					/>
+				{/key}
+			{:else}
+				<button
+					class="study-kit study-button"
+					type="button"
+					title={clearPlan?.problem ?? "Clear the selection to bare soil"}
+					disabled={applyingAreaEdit ||
+						clearPlan === undefined ||
+						clearPlan.problem !== undefined}
+					onclick={() => void applyClear()}
+				>
+					{pendingAreaEdit === "clear" ? "Clearing…" : "Clear all"}
+				</button>
+			{/if}
 		</div>
 	{/if}
 {/snippet}
@@ -1928,9 +2115,13 @@
 					cancelAreaPick();
 				}}
 			>
-				{#each locations as row (row.id)}
+				{#each pickableLocations as row (row.id)}
 					<option value={row.id}>{row.name}</option>
 				{/each}
+				<!-- A lone entry would make the list look broken, so say more are planned. -->
+				{#if pickableLocations.length === 1}
+					<option disabled>Others coming soon…</option>
+				{/if}
 			</select>
 		</label>
 
@@ -1959,6 +2150,9 @@
 									: ""}
 								{pickingArea}
 								{pickAreaTile}
+								selectArea={moving || applyingAreaEdit || transferActive
+									? undefined
+									: sweepArea}
 								removalTargets={placement ? [] : removalTargets}
 								placementTargets={placement
 									? []
@@ -2030,6 +2224,11 @@
 							</li>
 						</ul>
 						<p>Scroll over the map or pinch to zoom.</p>
+						<p>
+							Drag from the selected tile or area to select more tiles, or hold
+							<kbd>Shift</kbd>
+							and drag to select a new area. Dragging anywhere else pans the map.
+						</p>
 					</details>
 				{:else if location.farmLayout !== undefined}
 					<p>
@@ -2157,7 +2356,88 @@
 											: `Flooring (material ${marker.material})`)}
 								</span>
 							{/each}
+
+							{#each tileReady as item (`${item.collection}:${item.index}`)}
+								<span>
+									{item.name} · {describeReady(
+										item.minutes,
+										location.farmToday,
+									)}
+								</span>
+							{/each}
 						</div>
+					{/if}
+
+					{#if map && selectedReady.length > 0 && !transferActive}
+						<!-- Ready time: when the selected machines, crops and growing
+						     fruit trees finish, and a way to move that time. -->
+						<section
+							class="selection ready-time"
+							aria-label="Ready time"
+						>
+							<strong>Ready time</strong>
+							<p role="status">
+								{selectedReady.length === 1 && selectedReady[0]
+									? `${selectedReady[0].name} · ${describeReady(selectedReady[0].minutes, location.farmToday)}`
+									: describeReadyRange(selectedReady, location.farmToday)}
+							</p>
+
+							<div class="ready-time-fields">
+								<label>
+									<span>Day</span>
+									<select
+										class="study-input"
+										bind:value={readyDay}
+										disabled={applyingAreaEdit}
+									>
+										{#each readyDayOptions as day (day)}
+											<option value={day}>
+												{location.farmToday === undefined
+													? day === 0
+														? "Today"
+														: `In ${day} ${day === 1 ? "day" : "days"}`
+													: `${day === 0 ? "Today, " : ""}${gameDayName(location.farmToday + day)}`}
+											</option>
+										{/each}
+									</select>
+								</label>
+
+								<label>
+									<span>Time</span>
+									<select
+										class="study-input"
+										bind:value={readyMinute}
+										disabled={applyingAreaEdit}
+									>
+										{#each readyMinuteOptions as minute (minute)}
+											<option value={minute}>{clockName(minute)}</option>
+										{/each}
+									</select>
+								</label>
+							</div>
+
+							{#if selectedReady.some(({ kind }) => kind !== "machine")}
+								<p>
+									Crops and fruit trees grow overnight, so they are ready at
+									6:00 AM on the chosen day. Crops need watering every day to
+									keep to this time.
+								</p>
+							{/if}
+
+							{#if readyPlan.items.length > 0 && readyPlan.skipped.size > 0}
+								{@render placementProblems("Skipped", readyPlan.skipped.keys())}
+							{/if}
+
+							<button
+								class="study-kit study-button area-action-apply"
+								type="button"
+								disabled={applyingAreaEdit || readyProblem !== undefined}
+								title={readyProblem}
+								onclick={() => void applyReadyTime()}
+							>
+								{pendingAreaEdit === "ready" ? "Setting…" : "Set ready time"}
+							</button>
+						</section>
 					{/if}
 
 					{#if placement?.kind === "picking" && placement.error}
@@ -2836,6 +3116,22 @@
 	.location-picker select {
 		inline-size: auto;
 		max-inline-size: 100%;
+	}
+
+	/* The day and time lists sit side by side, wrapping on narrow panels. */
+	.ready-time-fields {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px 12px;
+	}
+
+	.ready-time-fields label {
+		display: grid;
+		gap: 2px;
+	}
+
+	.ready-time p {
+		margin: 0;
 	}
 
 	.map-workspace {
