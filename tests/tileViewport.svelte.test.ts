@@ -160,3 +160,68 @@ it("uses Enter to activate the farm cursor in each picker", async () => {
 	await fireEvent.keyDown(map, { key: "Enter" });
 	expect(pickDestination).toHaveBeenCalledExactlyOnceWith({ x: 3, y: 3 });
 });
+
+it("sweeps across tiles only when the scene accepts the press, and pans otherwise", async () => {
+	const scene = createRawSnippet(() => ({
+		render: () => '<div style="width: 80px; height: 80px">Scene</div>',
+	}));
+	const onTile = vi.fn<(tile: MapTile) => void>();
+	const onTileDrag = vi.fn<(tile: MapTile) => void>();
+	// The scene accepts a sweep only when Shift is held, as the farm map does
+	// for a new area.
+	const onTileDragStart = vi.fn<
+		(tile: MapTile, event: PointerEvent) => boolean
+	>((_tile, event) => event.shiftKey);
+	const { getByRole, getByText } = render(TileViewport, {
+		width: 8,
+		height: 8,
+		tileSize: 10,
+		label: "Sweep test map",
+		scene,
+		onTile,
+		onTileDragStart,
+		onTileDrag,
+	});
+	const map = getByRole("application", { name: "Sweep test map" });
+	const world = getByText("Scene").parentElement;
+	if (!world) throw new Error("Missing transformed scene");
+	const bounds = map.getBoundingClientRect();
+	const tilePixels = Math.min(map.clientWidth, map.clientHeight) / 8;
+	const start = {
+		clientX: bounds.left + map.clientWidth / 2 + 1,
+		clientY: bounds.top + map.clientHeight / 2 + 1,
+		pointerId: 1,
+		button: 0,
+	};
+	const twoTilesOver = {
+		...start,
+		clientX: start.clientX + tilePixels * 2,
+		clientY: start.clientY + tilePixels,
+	};
+
+	// A Shift sweep reports each new tile and never pans or taps.
+	const fitted = world.style.transform;
+	await fireEvent.pointerDown(map, { ...start, shiftKey: true });
+	expect(onTileDragStart).toHaveBeenCalledWith(
+		{ x: 4, y: 4 },
+		expect.anything(),
+	);
+	await fireEvent.pointerMove(map, twoTilesOver);
+	await fireEvent.pointerMove(map, twoTilesOver);
+	await fireEvent.pointerUp(map, twoTilesOver);
+	expect(onTileDrag).toHaveBeenCalledExactlyOnceWith({ x: 6, y: 5 });
+	expect(onTile).not.toHaveBeenCalled();
+	expect(world.style.transform).toBe(fitted);
+
+	// A sweep that stays on its first tile is still a tap.
+	await fireEvent.pointerDown(map, { ...start, shiftKey: true });
+	await fireEvent.pointerUp(map, start);
+	expect(onTile).toHaveBeenCalledExactlyOnceWith({ x: 4, y: 4 });
+
+	// Without Shift the same drag pans the camera.
+	await fireEvent.pointerDown(map, start);
+	await fireEvent.pointerMove(map, twoTilesOver);
+	await fireEvent.pointerUp(map, twoTilesOver);
+	expect(onTileDrag).toHaveBeenCalledTimes(1);
+	expect(world.style.transform).not.toBe(fitted);
+});

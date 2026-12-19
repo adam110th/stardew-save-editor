@@ -20,12 +20,13 @@ import {
 	type FarmOccupancy,
 	readFarmOccupancy,
 } from "./placement.ts";
+import { readReadyItems, type ReadyItem } from "./ready-time.ts";
 import {
 	countSharedChestEndpoints,
 	readRemovalTargets,
 	type RemovalTarget,
 } from "./removal.ts";
-import { farmPlantingSeason } from "./soil.ts";
+import { farmPlantingSeason, farmTotalDays } from "./soil.ts";
 import { readFarmTerrain, type TerrainMarker } from "./terrain.ts";
 import { fenceFrame, type WorldFrame } from "./world-art.ts";
 
@@ -36,6 +37,10 @@ export interface LocationInspection {
 	farmMap?: FarmMap | undefined;
 	farmLayout?: string | undefined;
 	farmSeason?: ReturnType<typeof farmPlantingSeason>;
+	/** The saved day, counted from Spring 1 of Year 1, for naming ready dates. */
+	farmToday?: number | undefined;
+	/** Machines, crops and growing fruit trees with a ready time. */
+	readyItems?: readonly ReadyItem[] | undefined;
 	terrain?: readonly TerrainMarker[] | undefined;
 	sharedChestEndpoints?: Readonly<Partial<Record<string, number>>> | undefined;
 	removalTargets?: readonly RemovalTarget[] | undefined;
@@ -141,8 +146,11 @@ export function readLocations(document: SaveDocument): LocationInspection[] {
 			farmSeason: isFarm
 				? farmPlantingSeason(document.SaveGame.currentSeason)
 				: undefined,
+			farmToday: isFarm ? farmTotalDays(document.SaveGame) : undefined,
 			terrain:
 				isFarm && farmMap !== undefined ? readFarmTerrain(location) : undefined,
+			readyItems:
+				isFarm && farmMap !== undefined ? readReadyItems(location) : undefined,
 			moveMembers:
 				isFarm && farmMap !== undefined
 					? readFarmMoveMembers(location)
